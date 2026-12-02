@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 1. Ultra-soft feathered elevation halo (zero sharp ledge) -->
+    <item android:top="2dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#18000000" />
+            <corners android:radius="36dp" />
+        </shape>
+    </item>
+    <item
+        android:bottom="1dp"
+        android:left="0.5dp"
+        android:right="0.5dp"
+        android:top="1dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#26000000" />
+            <corners android:radius="35dp" />
+        </shape>
+    </item>
+
+    <!-- 2. Darker translucent smoked curved-glass body with warm subtle depth (zero hard edges/strokes) -->
+    <item
+        android:bottom="2dp"
+        android:left="0.5dp"
+        android:right="0.5dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="315"
+                android:centerColor="#800E101C"
+                android:endColor="#9607080F"
+                android:startColor="#96201D2D"
+                android:type="linear" />
+            <corners android:radius="34dp" />
+        </shape>
+    </item>
+
+    <!-- 3. Silky convex 3D warm champagne curved-dome sheen from top (radial falloff, zero hard border) -->
+    <item
+        android:bottom="2dp"
+        android:left="0.5dp"
+        android:right="0.5dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerColor="#0EFFE49E"
+                android:centerX="0.5"
+                android:centerY="0.0"
+                android:endColor="#00FFFFFF"
+                android:gradientRadius="245dp"
+                android:startColor="#2EFFE8AD"
+                android:type="radial" />
+            <corners android:radius="34dp" />
+        </shape>
+    </item>
+
+    <!-- 4. Whisper-soft warm gold bottom curved refraction bounce -->
+    <item
+        android:bottom="2dp"
+        android:left="0.5dp"
+        android:right="0.5dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerColor="#09E5C158"
+                android:centerX="0.5"
+                android:centerY="1.0"
+                android:endColor="#00FFFFFF"
+                android:gradientRadius="180dp"
+                android:startColor="#22E5C158"
+                android:type="radial" />
+            <corners android:radius="34dp" />
+        </shape>
+    </item>
+</layer-list>

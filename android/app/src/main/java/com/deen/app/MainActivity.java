@@ -2,11 +2,13 @@ package com.deen.app;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.KeyEvent;
 import android.webkit.PermissionRequest;
 import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
@@ -62,6 +64,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(VolumeControl.class);
         registerPlugin(DeenSystemPlugin.class);
+        registerPlugin(TasbeehPlugin.class);
 
         safePermissionLauncher = registerForActivityResult(
             new ActivityResultContracts.RequestMultiplePermissions(),
@@ -91,6 +94,51 @@ public class MainActivity extends BridgeActivity {
         configureSystemBars();
         installSafeWebChromeClient();
         installBackNavigationHandler();
+        handleOpenRouteIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleOpenRouteIntent(intent);
+    }
+
+    private void handleOpenRouteIntent(Intent intent) {
+        if (intent == null) return;
+        final String routeHash = intent.getStringExtra("open_route");
+        intent.removeExtra("open_route");
+        // Strictly allowlist internal hash routes (prevents arbitrary JS injection from external Intents)
+        if (!"#/tasbeeh".equals(routeHash)) return;
+
+        Bridge bridge = getBridge();
+        WebView webView = bridge != null ? bridge.getWebView() : null;
+        if (webView != null) {
+            final String js =
+                "window.__deenPendingRoute = '#/tasbeeh';"
+                + "if (window.__deenAppReady && window.location.hash !== '#/tasbeeh') { window.location.hash = '#/tasbeeh'; }";
+            // Apply immediately for warm starts AND retry once after load for cold starts
+            webView.post(() -> {
+                try { webView.evaluateJavascript(js, null); } catch (Exception ignored) {}
+            });
+            webView.postDelayed(() -> {
+                try { webView.evaluateJavascript(js, null); } catch (Exception ignored) {}
+            }, 600L);
+        }
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event != null && TasbeehStore.isActive(this)) {
+            int code = event.getKeyCode();
+            if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                    TasbeehController.handleHardwareCount(this, TasbeehController.SOURCE_ACTIVITY);
+                }
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     private void configureSystemBars() {

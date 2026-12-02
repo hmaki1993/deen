@@ -21,10 +21,12 @@ import {
   escapeHtml,
 } from '../utils/helpers.js';
 import { getLastRead, getBookmarks, removeBookmark } from '../utils/storage.js';
+import { getTasbeehState, subscribeTasbeehChanges } from '../api/tasbeeh.js';
 
 let countdownInterval = null;
 let isMounted = false;
 let activeTimings = null;
+let unsubscribeTasbeeh = null;
 
 const PRAYER_KEYS = {
   Fajr: 'prayer_fajr',
@@ -100,6 +102,16 @@ export function render(container) {
         </div>
       </section>
 
+      <!-- ✦ Open Tasbeeh Live Banner ✦ -->
+      <a href="#/tasbeeh" class="tasbeeh-banner-card glass-card" id="home-tasbeeh-card">
+        <div class="tasbeeh-banner__icon">📿</div>
+        <div class="tasbeeh-banner__text">
+          <div class="tasbeeh-banner__title">${t('tasbeeh_home_card_title')}</div>
+          <div class="tasbeeh-banner__sub" id="home-tasbeeh-summary">${t('tasbeeh_home_card_cta')}</div>
+        </div>
+        <span class="tasbeeh-banner__badge hidden" id="home-tasbeeh-badge">●</span>
+      </a>
+
       <!-- ✦ Last Read Bookmark ✦ -->
       ${renderLastRead()}
 
@@ -109,7 +121,36 @@ export function render(container) {
   `;
 
   loadPrayerData();
+  loadHomeTasbeehSummary();
   initBookmarkDeleteEvents(container);
+}
+
+function applyHomeTasbeehSummary(ts) {
+  if (!isMounted || !ts) return;
+  const summaryEl = document.getElementById('home-tasbeeh-summary');
+  const badgeEl = document.getElementById('home-tasbeeh-badge');
+  const lang = getLang();
+  const label = lang === 'ar' ? ts.selectedLabelAr : ts.selectedLabelEn;
+  if (summaryEl) {
+    summaryEl.textContent = `${label} • ${formatNum(ts.todayCount || 0)} (${t('tasbeeh_today_total')}: ${formatNum(ts.todayTotal || 0)})`;
+  }
+  if (badgeEl) {
+    badgeEl.classList.toggle('hidden', !ts.active);
+    badgeEl.textContent = ts.active ? `● ${t('tasbeeh_status_active')}` : '';
+  }
+}
+
+async function loadHomeTasbeehSummary() {
+  try {
+    const ts = await getTasbeehState();
+    applyHomeTasbeehSummary(ts);
+    if (!isMounted) return;
+    unsubscribeTasbeeh = await subscribeTasbeehChanges((updated) => {
+      applyHomeTasbeehSummary(updated);
+    });
+  } catch {
+    // Ignore summary fetch failure
+  }
 }
 
 function renderLastRead() {
@@ -296,6 +337,10 @@ function startCountdown(timeStr) {
 export function cleanup() {
   isMounted = false;
   activeTimings = null;
+  if (unsubscribeTasbeeh) {
+    unsubscribeTasbeeh();
+    unsubscribeTasbeeh = null;
+  }
   if (countdownInterval) {
     clearInterval(countdownInterval);
     countdownInterval = null;

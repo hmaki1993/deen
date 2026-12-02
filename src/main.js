@@ -19,6 +19,7 @@ import { render as renderQuranReader, cleanup as cleanupQuranReader } from './pa
 import { render as renderMushafReader, cleanup as cleanupMushafReader } from './pages/mushaf-reader.js';
 import { render as renderAzkarList } from './pages/azkar-list.js';
 import { render as renderAzkarView } from './pages/azkar-view.js';
+import { render as renderTasbeeh, cleanup as cleanupTasbeeh } from './pages/tasbeeh.js';
 import { render as renderPrayer, cleanup as cleanupPrayer } from './pages/prayer.js';
 import { render as renderQibla, cleanup as cleanupQibla } from './pages/qibla.js';
 
@@ -148,6 +149,11 @@ function initApp() {
     renderAzkarView(container, params.category);
   });
 
+  route('/tasbeeh', (container) => {
+    renderTasbeeh(container);
+    setCleanup(cleanupTasbeeh);
+  });
+
   route('/prayer', (container) => {
     renderPrayer(container);
     setCleanup(cleanupPrayer);
@@ -158,13 +164,17 @@ function initApp() {
     setCleanup(cleanupQibla);
   });
 
-  // Enforce Parental Lock initial route
+  // Enforce Parental Lock initial route (or honor pending route from Widget/Notification cold start)
   const parentalLock = getParentalLock();
   if (parentalLock) {
     window.location.hash = `#/quran/${parentalLock.surahNumber}`;
+  } else if (window.__deenPendingRoute === '#/tasbeeh') {
+    window.__deenPendingRoute = null;
+    window.location.hash = '#/tasbeeh';
   }
 
   initRouter(pageContainer);
+  window.__deenAppReady = true;
 
   // Re-render header, navbar, and active route on language change
   window.addEventListener('langchange', () => {

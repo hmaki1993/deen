@@ -13,6 +13,17 @@ export function render(container) {
     <div class="page page--azkar-list fade-in">
       <h2 class="page-title">${t('azkar_title')}</h2>
 
+      <a href="#/tasbeeh" class="tasbeeh-banner-card glass-card">
+        <div class="tasbeeh-banner__icon">📿</div>
+        <div class="tasbeeh-banner__text">
+          <div class="tasbeeh-banner__title">${t('azkar_open_tasbeeh_link')}</div>
+          <div class="tasbeeh-banner__sub">${t('azkar_open_tasbeeh_sub')}</div>
+        </div>
+        <span class="tasbeeh-banner__arrow">
+          <svg class="icon-back-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+        </span>
+      </a>
+
       <div class="azkar-grid stagger-in">
         ${categories
           .map(

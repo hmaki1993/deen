@@ -32,6 +32,10 @@ public class PrayerAlarmReceiver extends BroadcastReceiver {
         if (Intent.ACTION_BOOT_COMPLETED.equals(action)
                 || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
             rescheduleSavedAlarms(context);
+            // Reset Open Tasbeeh active flag cleanly after reboot or app update so state never desyncs
+            TasbeehStore.setActive(context, false);
+            TasbeehService.restoreOrphanedVolumeIfNeeded(context);
+            TasbeehWidgetProvider.updateAllWidgets(context);
             return;
         }
 

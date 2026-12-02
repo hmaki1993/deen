@@ -19,10 +19,16 @@ const tabs = [
     icon: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h7a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z"/><path d="M22 4h-7a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h8z"/></svg>`,
   },
   {
+    id: 'tasbeeh',
+    hash: '#/tasbeeh',
+    labelKey: 'nav_tasbeeh',
+    icon: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="4.5" r="1.5" fill="currentColor"/><circle cx="18.5" cy="8.25" r="1.5" fill="currentColor"/><circle cx="18.5" cy="15.75" r="1.5" fill="currentColor"/><circle cx="12" cy="19.5" r="1.5" fill="currentColor"/><circle cx="5.5" cy="15.75" r="1.5" fill="currentColor"/><circle cx="5.5" cy="8.25" r="1.5" fill="currentColor"/><path d="M12 2.5V1"/></svg>`,
+  },
+  {
     id: 'azkar',
     hash: '#/azkar',
     labelKey: 'nav_azkar',
-    icon: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="4" r="1.5" fill="currentColor"/><circle cx="18.9" cy="8" r="1.5" fill="currentColor"/><circle cx="18.9" cy="16" r="1.5" fill="currentColor"/><circle cx="12" cy="20" r="1.5" fill="currentColor"/><circle cx="5.1" cy="16" r="1.5" fill="currentColor"/><circle cx="5.1" cy="8" r="1.5" fill="currentColor"/></svg>`,
+    icon: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>`,
   },
   {
     id: 'prayer',
@@ -36,6 +42,7 @@ function getActiveTab() {
   const hash = window.location.hash || '#/';
   if (hash === '#/' || hash === '') return 'home';
   if (hash.startsWith('#/quran')) return 'quran';
+  if (hash.startsWith('#/tasbeeh')) return 'tasbeeh';
   if (hash.startsWith('#/azkar')) return 'azkar';
   if (hash.startsWith('#/prayer') || hash.startsWith('#/qibla')) return 'prayer';
   return 'home';

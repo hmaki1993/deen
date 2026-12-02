@@ -4,4 +4,7 @@
     <string name="title_activity_main">Deen</string>
     <string name="package_name">com.deen.app</string>
     <string name="custom_url_scheme">com.deen.app</string>
+    <string name="tasbeeh_widget_label">Deen Tasbeeh</string>
+    <string name="tasbeeh_widget_desc">Minimalist outline Open Tasbeeh counter and monthly Dhikr calendar</string>
+    <string name="tasbeeh_accessibility_desc">Used solely to count hardware Volume Up/Down presses while Open Tasbeeh mode is active; volume buttons return to normal immediately on Stop.</string>
 </resources>
