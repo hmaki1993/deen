@@ -1031,14 +1031,16 @@ class StoryAudioPlayer {
 
   playList(episodes, startIndex = 0) {
     if (!Array.isArray(episodes) || episodes.length === 0) return;
-    this.episodes = episodes;
     const idx = Math.max(0, Math.min(episodes.length - 1, startIndex));
-    const current = this.episodes[this.currentIndex];
-    const target = this.episodes[idx];
-    if (this.isActive && current && target && current.id === target.id && this.audio?.src) {
+    const prevCurrent = this.episodes[this.currentIndex] || null;
+    const target = episodes[idx];
+    if (this.isActive && prevCurrent && target && prevCurrent.id === target.id && this.audio?.src) {
+      this.episodes = episodes;
+      this.currentIndex = idx;
       this.toggle();
       return;
     }
+    this.episodes = episodes;
     this.playIndex(idx);
   }
 
@@ -1051,9 +1053,11 @@ class StoryAudioPlayer {
     const token = ++this._playToken;
     const ep = this.episodes[idx];
     const a = this._ensureAudio();
+    try { a.pause(); } catch {}
 
     this.currentIndex = idx;
     this.isActive = true;
+    this.isPlaying = false;
     this.isLoading = true;
     this.isOffline = isAudioDownloaded(ep.id);
     this.currentTime = 0;
