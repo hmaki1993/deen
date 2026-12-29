@@ -45,7 +45,9 @@ public class QuranAudioService extends Service {
     public static final String EXTRA_RATE = "rate";
     public static final String EXTRA_FROM_NOTIFICATION = "fromNotification";
 
-    private static final String CHANNEL_ID = "deen_audio_playback_v2";
+    private static final String CHANNEL_ID = "deen_audio_playback_v3";
+    private static final String LEGACY_CHANNEL_V1 = "deen_audio_playback";
+    private static final String LEGACY_CHANNEL_V2 = "deen_audio_playback_v2";
     private static final int NOTIF_ID = 78601;
 
     public interface MediaControlListener {
@@ -247,6 +249,13 @@ public class QuranAudioService extends Service {
             } else {
                 startForeground(NOTIF_ID, notification);
             }
+            if (!isPlaying) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    stopForeground(STOP_FOREGROUND_DETACH);
+                } else {
+                    stopForeground(false);
+                }
+            }
         } catch (Exception ignored) {
             audioPlaybackActive = false;
             stopSelf();
@@ -303,18 +312,22 @@ public class QuranAudioService extends Service {
     private void ensureChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-            if (nm != null && nm.getNotificationChannel(CHANNEL_ID) == null) {
-                NotificationChannel channel = new NotificationChannel(
-                    CHANNEL_ID,
-                    "تلاوة القرآن والصوتيات",
-                    NotificationManager.IMPORTANCE_DEFAULT
-                );
-                channel.setDescription("أدوات التحكم في الصوت على شاشة القفل وستارة الإشعارات");
-                channel.setSound(null, null);
-                channel.enableVibration(false);
-                channel.setShowBadge(false);
-                channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-                nm.createNotificationChannel(channel);
+            if (nm != null) {
+                try { nm.deleteNotificationChannel(LEGACY_CHANNEL_V1); } catch (Exception ignored) {}
+                try { nm.deleteNotificationChannel(LEGACY_CHANNEL_V2); } catch (Exception ignored) {}
+                if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+                    NotificationChannel channel = new NotificationChannel(
+                        CHANNEL_ID,
+                        "تلاوة القرآن والصوتيات",
+                        NotificationManager.IMPORTANCE_LOW
+                    );
+                    channel.setDescription("أدوات التحكم في الصوت على شاشة القفل وستارة الإشعارات");
+                    channel.setSound(null, null);
+                    channel.enableVibration(false);
+                    channel.setShowBadge(false);
+                    channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+                    nm.createNotificationChannel(channel);
+                }
             }
         }
     }
