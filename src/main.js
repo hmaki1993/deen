@@ -12,6 +12,7 @@ import { closeReciterModal } from './components/reciter-modal.js';
 import { getParentalLock, getBookmarks } from './utils/storage.js';
 import { initStartupLocationAndAdhanSync, getInstantCachedPrayerData } from './api/prayer.js';
 import { maybeRunFirstLaunchPermissionsFlow } from './utils/startup-permissions.js';
+import { checkForAppUpdate } from './utils/app-updater.js';
 import { getSurahList } from './api/quran.js';
 import { getCategories } from './api/azkar.js';
 import { getTasbeehState } from './api/tasbeeh.js';
@@ -401,9 +402,13 @@ function initApp() {
   });
 
   // On first launch, prompt for required permissions upfront, then sync location & 7-day Adhan alarms
+  window.__deenCheckUpdate = () => checkForAppUpdate({ force: true });
   setTimeout(() => {
     maybeRunFirstLaunchPermissionsFlow(() => {
       initStartupLocationAndAdhanSync();
+      setTimeout(() => {
+        checkForAppUpdate().catch(() => {});
+      }, 1200);
     });
   }, 350);
 }

@@ -6,7 +6,9 @@ import android.app.AlarmManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import androidx.core.content.ContextCompat;
@@ -1123,6 +1125,59 @@ public class DeenSystemPlugin extends Plugin {
         }
         JSObject ret = new JSObject();
         ret.put("success", true);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void getAppVersion(PluginCall call) {
+        JSObject ret = new JSObject();
+        long versionCode = 1L;
+        String versionName = "1.0";
+        try {
+            Context ctx = getContext();
+            if (ctx != null) {
+                PackageInfo info = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+                if (info != null) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        versionCode = info.getLongVersionCode();
+                    } else {
+                        //noinspection deprecation
+                        versionCode = info.versionCode;
+                    }
+                    if (info.versionName != null && !info.versionName.isEmpty()) {
+                        versionName = info.versionName;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        ret.put("versionCode", versionCode);
+        ret.put("versionName", versionName);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void openExternalUrl(PluginCall call) {
+        String url = call.getString("url", "");
+        JSObject ret = new JSObject();
+        if (url == null || (!url.startsWith("https://") && !url.startsWith("http://"))) {
+            ret.put("success", false);
+            call.resolve(ret);
+            return;
+        }
+        try {
+            Context ctx = getContext();
+            if (ctx != null) {
+                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(intent);
+                ret.put("success", true);
+                call.resolve(ret);
+                return;
+            }
+        } catch (Exception ignored) {
+        }
+        ret.put("success", false);
         call.resolve(ret);
     }
 
