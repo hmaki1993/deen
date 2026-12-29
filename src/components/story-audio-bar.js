@@ -1,19 +1,18 @@
 /**
  * دين (Deen) — Global Floating Sheikh Story Audio Bar
- * Clean Apple iOS mini-player mounted on document.body with universal LTR media controls
- * (Prev ⏮ • Play/Pause ▶/⏸ • Next ⏭ • Close ×) and compact seek + speed row.
+ * Matches the Quran audio player capsule design + red translucent corner close button with haptic.
  */
 
 import { storyAudioPlayer, formatAudioClock, getProphetIdForEpisode } from '../api/stories.js';
 import { getLang } from '../i18n/index.js';
 
-const PLAY_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="7.5 4.5 20 12 7.5 19.5"/></svg>';
-const PAUSE_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4.5" width="4" height="15" rx="1.3"/><rect x="14" y="4.5" width="4" height="15" rx="1.3"/></svg>';
-const PREV_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4" y="5" width="2.4" height="14" rx="1.2"/><polygon points="19.5 5.2 8.5 12 19.5 18.8"/></svg>';
-const NEXT_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="4.5 5.2 15.5 12 4.5 18.8"/><rect x="17.6" y="5" width="2.4" height="14" rx="1.2"/></svg>';
-const HEADPHONE_SVG = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>';
+const PLAY_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="5 3 19 12 5 21"></polygon></svg>';
+const PAUSE_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"></rect><rect x="14" y="4" width="4" height="16" rx="1"></rect></svg>';
+const PREV_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="19 20 9 12 19 4"></polygon><rect x="5" y="4" width="2" height="16"></rect></svg>';
+const NEXT_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="5 4 15 12 5 20"></polygon><rect x="17" y="4" width="2" height="16"></rect></svg>';
 
 let barInitialized = false;
+let closeAnimTimer = null;
 
 export function initStoryAudioBar() {
   if (barInitialized || typeof document === 'undefined') return;
@@ -32,34 +31,33 @@ export function initStoryAudioBar() {
     bar.dir = isAr ? 'rtl' : 'ltr';
     bar.setAttribute('aria-label', isAr ? 'مشغل قصص الأنبياء الصوتي' : 'Prophet Stories Audio Player');
     bar.innerHTML = `
+      <button type="button" id="global-story-mp3-stop" class="player-corner-close" aria-label="${isAr ? 'إغلاق' : 'Close'}">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
       <div class="story-mp3-bar__top">
-        <button type="button" id="global-story-mp3-open" class="story-mp3-bar__info" aria-label="${isAr ? 'فتح قصة النبي' : 'Open prophet story'}">
-          <span class="story-mp3-bar__art" id="global-story-mp3-dot" aria-hidden="true">${HEADPHONE_SVG}</span>
-          <div class="story-mp3-bar__titles">
-            <span class="story-mp3-bar__title" id="global-story-mp3-title"></span>
-            <span class="story-mp3-bar__sub" id="global-story-mp3-sub"></span>
-          </div>
+        <button type="button" id="global-story-mp3-open" class="audio-player__info story-mp3-bar__info-btn" aria-label="${isAr ? 'فتح قصة النبي' : 'Open prophet story'}">
+          <span id="global-story-mp3-title" class="ap-ayah-number"></span>
+          <span id="global-story-mp3-sub" class="ap-reciter-name"></span>
         </button>
-        <div class="story-mp3-bar__controls" dir="ltr">
-          <button type="button" id="global-story-mp3-prev" class="story-mp3-btn" aria-label="${isAr ? 'السابق' : 'Previous'}">
+        <div class="audio-player__controls" dir="ltr">
+          <button type="button" id="global-story-mp3-prev" class="ap-btn" aria-label="${isAr ? 'السابق' : 'Previous'}">
             ${PREV_SVG}
           </button>
-          <button type="button" id="global-story-mp3-play" class="story-mp3-btn story-mp3-btn--main" aria-label="${isAr ? 'تشغيل / إيقاف' : 'Play / Pause'}">
+          <button type="button" id="global-story-mp3-play" class="ap-btn ap-btn--main" aria-label="${isAr ? 'تشغيل / إيقاف' : 'Play / Pause'}">
             ${PAUSE_SVG}
           </button>
-          <button type="button" id="global-story-mp3-next" class="story-mp3-btn" aria-label="${isAr ? 'التالي' : 'Next'}">
+          <button type="button" id="global-story-mp3-next" class="ap-btn" aria-label="${isAr ? 'التالي' : 'Next'}">
             ${NEXT_SVG}
           </button>
-          <button type="button" id="global-story-mp3-stop" class="story-mp3-btn story-mp3-btn--close" aria-label="${isAr ? 'إغلاق' : 'Close'}">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
-          </button>
+        </div>
+        <div class="audio-player__meta-actions">
+          <button type="button" id="global-story-mp3-speed" class="ap-speed-badge story-mp3-speed-btn" dir="ltr" aria-label="${isAr ? 'السرعة' : 'Speed'}">1×</button>
         </div>
       </div>
       <div class="story-mp3-bar__seek" dir="ltr">
         <span class="story-mp3-bar__time" id="global-story-mp3-cur">00:00</span>
         <input type="range" id="global-story-mp3-range" class="story-mp3-bar__range" min="0" max="1000" value="0" aria-label="Seek" />
         <span class="story-mp3-bar__time" id="global-story-mp3-dur">00:00</span>
-        <button type="button" id="global-story-mp3-speed" class="story-mp3-speed" dir="ltr" aria-label="${isAr ? 'السرعة' : 'Speed'}">1×</button>
       </div>
     `;
   };
@@ -71,6 +69,13 @@ export function initStoryAudioBar() {
 
   const syncUI = (st) => {
     const isAr = getLang() === 'ar';
+    if (st.isActive) {
+      if (closeAnimTimer) {
+        clearTimeout(closeAnimTimer);
+        closeAnimTimer = null;
+      }
+      bar.classList.remove('is-closing');
+    }
     bar.classList.toggle('hidden', !st.isActive);
     if (!st.isActive || !st.episode) return;
 
@@ -80,7 +85,6 @@ export function initStoryAudioBar() {
     const prevEl = bar.querySelector('#global-story-mp3-prev');
     const nextEl = bar.querySelector('#global-story-mp3-next');
     const speedEl = bar.querySelector('#global-story-mp3-speed');
-    const dotEl = bar.querySelector('#global-story-mp3-dot');
     const curEl = bar.querySelector('#global-story-mp3-cur');
     const durEl = bar.querySelector('#global-story-mp3-dur');
     const rangeEl = bar.querySelector('#global-story-mp3-range');
@@ -102,7 +106,6 @@ export function initStoryAudioBar() {
     if (prevEl) prevEl.classList.toggle('is-disabled', st.currentIndex <= 0 && st.currentTime <= 5);
     if (nextEl) nextEl.classList.toggle('is-disabled', st.currentIndex >= st.total - 1);
     if (speedEl) speedEl.textContent = `${st.rate}×`;
-    if (dotEl) dotEl.classList.toggle('is-loading', st.isLoading);
     if (curEl) curEl.textContent = formatAudioClock(st.currentTime);
     if (durEl) durEl.textContent = formatAudioClock(st.duration);
 
@@ -132,7 +135,16 @@ export function initStoryAudioBar() {
     bar.querySelector('#global-story-mp3-play')?.addEventListener('click', () => storyAudioPlayer.toggle());
     bar.querySelector('#global-story-mp3-next')?.addEventListener('click', () => storyAudioPlayer.next());
     bar.querySelector('#global-story-mp3-speed')?.addEventListener('click', () => storyAudioPlayer.cycleSpeed());
-    bar.querySelector('#global-story-mp3-stop')?.addEventListener('click', () => storyAudioPlayer.stop());
+    bar.querySelector('#global-story-mp3-stop')?.addEventListener('click', () => {
+      try { navigator.vibrate?.(18); } catch {}
+      if (closeAnimTimer) clearTimeout(closeAnimTimer);
+      bar.classList.add('is-closing');
+      closeAnimTimer = setTimeout(() => {
+        closeAnimTimer = null;
+        bar.classList.remove('is-closing');
+        storyAudioPlayer.stop();
+      }, 140);
+    });
 
     const rangeEl = bar.querySelector('#global-story-mp3-range');
     const curEl = bar.querySelector('#global-story-mp3-cur');

@@ -159,6 +159,9 @@ export function renderAudioPlayer() {
 
     <!-- Main Audio Player Capsule -->
     <div id="quran-audio-player" class="audio-player hidden" dir="${dir}">
+      <button id="ap-close" class="player-corner-close" aria-label="${t('quran_stop')}">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
       <div class="audio-player__info">
         <span id="ap-ayah-number" class="ap-ayah-number"></span>
         <span id="ap-reciter-name" class="ap-reciter-name"></span>
@@ -189,9 +192,6 @@ export function renderAudioPlayer() {
             <line x1="9" y1="8" x2="15" y2="8"></line>
             <line x1="17" y1="16" x2="23" y2="16"></line>
           </svg>
-        </button>
-        <button id="ap-close" class="ap-close-btn deen-close-btn deen-close-btn--compact" aria-label="${t('quran_stop')}">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
       </div>
     </div>
@@ -281,6 +281,7 @@ export function initAudioPlayerEvents() {
   document.getElementById('ap-prev')?.addEventListener('click', () => audioPlayer.playPrevious());
 
   document.getElementById('ap-close')?.addEventListener('click', () => {
+    try { navigator.vibrate?.(18); } catch {}
     audioPlayer.stop();
     closeSettingsDrawer();
   });
