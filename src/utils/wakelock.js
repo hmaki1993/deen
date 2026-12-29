@@ -10,7 +10,12 @@ async function acquireInternal() {
   if (!wantWakeLock || typeof navigator === 'undefined' || !('wakeLock' in navigator)) return;
   try {
     if (wakeLock && !wakeLock.released) return;
-    wakeLock = await navigator.wakeLock.request('screen');
+    const sentinel = await navigator.wakeLock.request('screen');
+    if (!wantWakeLock) {
+      sentinel.release().catch(() => {});
+      return;
+    }
+    wakeLock = sentinel;
   } catch {
     // Gracefully ignore when unsupported or battery saver blocks WakeLock
   }

@@ -9,7 +9,7 @@ const DB_VERSION = 1;
 const STORE_NAME = 'cache';
 const LEGACY_LS_KEY = 'deen-quran-cache';
 
-const MAX_MEMORY_ENTRIES = 50;
+const MAX_MEMORY_ENTRIES = 160;
 const memoryCache = new Map();
 
 let dbPromise = null;
@@ -53,9 +53,25 @@ function openDB() {
           db.createObjectStore(STORE_NAME);
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onclose = () => { dbPromise = null; };
+        db.onversionchange = () => {
+          try { db.close(); } catch {}
+          dbPromise = null;
+        };
+        resolve(db);
+      };
+      req.onerror = () => {
+        dbPromise = null;
+        resolve(null);
+      };
+      req.onblocked = () => {
+        dbPromise = null;
+        resolve(null);
+      };
     } catch {
+      dbPromise = null;
       resolve(null);
     }
   });
@@ -109,6 +125,7 @@ export async function setQuranCache(key, data) {
       store.put(data, key);
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
     } catch {
       resolve();
     }
@@ -138,8 +155,43 @@ export async function setQuranCacheBulk(entries) {
       }
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
     } catch {
       resolve(false);
+    }
+  });
+}
+
+/**
+ * Load all cached surah records (`surah-1` .. `surah-114`) in one fast read-only
+ * IndexedDB cursor pass for instant 100% offline full-Quran ayah search.
+ */
+export async function getAllCachedSurahs() {
+  const db = await openDB();
+  if (!db) return [];
+
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const range = IDBKeyRange.bound('surah-', 'surah-\uffff');
+      const req = store.openCursor(range);
+      const surahs = [];
+      req.onsuccess = (event) => {
+        const cursor = event.target.result;
+        if (cursor) {
+          if (cursor.value && Array.isArray(cursor.value.ayahs)) {
+            surahs.push(cursor.value);
+          }
+          cursor.continue();
+        } else {
+          surahs.sort((a, b) => (a.number || 0) - (b.number || 0));
+          resolve(surahs);
+        }
+      };
+      req.onerror = () => resolve([]);
+    } catch {
+      resolve([]);
     }
   });
 }

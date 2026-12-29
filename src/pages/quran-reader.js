@@ -7,7 +7,7 @@
  */
 
 import { t, getLang } from '../i18n/index.js';
-import { getSurah } from '../api/quran.js';
+import { getSurah, getSurahSync } from '../api/quran.js';
 import {
   saveLastRead,
   getLastRead,
@@ -18,7 +18,7 @@ import {
   getParentalLock,
   clearParentalLock,
 } from '../utils/storage.js';
-import { formatNum } from '../utils/helpers.js';
+import { formatNum, toArabicNum, renderAyahMedallion } from '../utils/helpers.js';
 import { audioPlayer } from '../api/audio.js';
 import {
   renderAudioPlayer,
@@ -32,6 +32,7 @@ import {
   closeReciterModal,
 } from '../components/reciter-modal.js';
 import {
+  cleanUthmaniDisplayText,
   normalizeArabicWords,
   stripBismillah,
   matchAyahPrefix,
@@ -72,7 +73,8 @@ export async function render(container, surahNumber, targetAyahNumber = null, au
   // Non-blocking screen wake lock
   enableWakeLock();
 
-  const dir = getLang() === 'ar' ? 'rtl' : 'ltr';
+  const isAr = getLang() === 'ar';
+  const dir = isAr ? 'rtl' : 'ltr';
 
   container.innerHTML = `
     <div class="page page--quran-reader fade-in">
@@ -80,7 +82,7 @@ export async function render(container, surahNumber, targetAyahNumber = null, au
         <button id="quran-back-btn" class="icon-btn" aria-label="${t('back')}">
           <svg class="icon-back-arrow" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
         </button>
-        <h1 class="page-title">${t('quran_title')}</h1>
+        <h1 class="page-title" id="reader-surah-title">${t('quran_title')}</h1>
         <div class="mushaf-header__actions">
           <button id="btn-switch-mushaf" class="icon-btn" aria-label="${t('nav_quran')}" title="${t('nav_quran')}">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -110,13 +112,23 @@ export async function render(container, surahNumber, targetAyahNumber = null, au
       <div class="context-menu-backdrop" id="ctx-backdrop"></div>
       <div class="context-menu-bubble" id="ctx-bubble">
         <button id="bubble-play-btn" class="bubble-btn">
-          <span class="btn-icon">▶</span>
+          <span class="btn-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20"/></svg></span>
           <span class="btn-label">${t('quran_play_short')}</span>
         </button>
         <div class="bubble-separator"></div>
         <button id="bubble-bookmark-btn" class="bubble-btn">
-          <span class="btn-icon">🔖</span>
+          <span class="btn-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg></span>
           <span class="btn-label">${t('quran_bookmark_short')}</span>
+        </button>
+        <div class="bubble-separator"></div>
+        <button id="bubble-copy-btn" class="bubble-btn">
+          <span class="btn-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></span>
+          <span class="btn-label">${isAr ? 'نسخ' : 'Copy'}</span>
+        </button>
+        <div class="bubble-separator"></div>
+        <button id="bubble-share-btn" class="bubble-btn">
+          <span class="btn-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg></span>
+          <span class="btn-label">${isAr ? 'مشاركة' : 'Share'}</span>
         </button>
       </div>
     </div>
@@ -125,6 +137,8 @@ export async function render(container, surahNumber, targetAyahNumber = null, au
   document.getElementById('ctx-backdrop')?.addEventListener('click', hideAyahMenu);
   document.getElementById('bubble-play-btn')?.addEventListener('click', playSelectedAyah);
   document.getElementById('bubble-bookmark-btn')?.addEventListener('click', bookmarkSelectedAyah);
+  document.getElementById('bubble-copy-btn')?.addEventListener('click', copySelectedAyah);
+  document.getElementById('bubble-share-btn')?.addEventListener('click', shareSelectedAyah);
 
   document.getElementById('quran-back-btn')?.addEventListener('click', (e) => {
     e.preventDefault();
@@ -136,8 +150,13 @@ export async function render(container, surahNumber, targetAyahNumber = null, au
   });
 
   try {
-    currentSurah = await getSurah(surahNumber);
+    currentSurah = getSurahSync(surahNumber) || await getSurah(surahNumber);
     if (!isMounted) return;
+
+    const headerTitleEl = document.getElementById('reader-surah-title');
+    if (headerTitleEl) {
+      headerTitleEl.textContent = getLang() === 'ar' ? currentSurah.name : currentSurah.englishName;
+    }
 
     const lastRead = getLastRead();
     const bookmarkedAyah =
@@ -165,16 +184,16 @@ export async function render(container, surahNumber, targetAyahNumber = null, au
 
       <div class="quran-reader-actions">
         <button id="btn-play-surah" class="btn btn--primary">
-          <span class="btn-icon">▶</span>
+          <span class="btn-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20"/></svg></span>
           <span class="btn-text">${t('quran_play_surah')}</span>
         </button>
         <div class="quran-reader-actions__row">
           <button id="btn-reciter" class="btn btn--secondary">
-            <span class="btn-icon">👤</span>
+            <span class="btn-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
             <span class="btn-text">${t('quran_reciter')}</span>
           </button>
           <button id="btn-memorize" class="btn btn--secondary">
-            <span class="btn-icon">🎙️</span>
+            <span class="btn-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/></svg></span>
             <span class="btn-text">${t('quran_memorize')}</span>
           </button>
         </div>
@@ -188,7 +207,8 @@ export async function render(container, surahNumber, targetAyahNumber = null, au
             if (currentSurah.number !== 1 && currentSurah.number !== 9 && ayah.numberInSurah === 1) {
               text = stripBismillah(text);
             }
-            return `<span class="ayah-wrapper ${ayah.numberInSurah === bookmarkedAyah ? 'ayah-bookmarked' : ''}" id="ayah-${ayah.numberInSurah}" data-ayah="${ayah.numberInSurah}"><span class="ayah-text">${text}</span> <span class="ayah-number">﴿${formatNum(ayah.numberInSurah)}﴾</span></span>`;
+            text = cleanUthmaniDisplayText(text);
+            return `<span class="ayah-wrapper ${ayah.numberInSurah === bookmarkedAyah ? 'ayah-bookmarked' : ''}" id="ayah-${ayah.numberInSurah}" data-ayah="${ayah.numberInSurah}"><span class="ayah-text">${text}</span> ${renderAyahMedallion(ayah.numberInSurah, 'ayah-number')}</span>`;
           })
           .join(' ')}
       </div>
@@ -196,7 +216,7 @@ export async function render(container, surahNumber, targetAyahNumber = null, au
 
     audioPlayer.init(currentSurah.ayahs, currentSurah.number, (state) => updateAudioPlayerUI(state));
     initAudioPlayerEvents();
-    initReciterModalEvents(() => audioPlayer.stop());
+    initReciterModalEvents(() => audioPlayer.switchReciter());
 
     document.getElementById('btn-reciter')?.addEventListener('click', openReciterModal);
     document.getElementById('btn-switch-mushaf')?.addEventListener('click', () => {
@@ -316,6 +336,10 @@ function setupDelegatedAyahEvents() {
   const handleStart = (e) => {
     if (isMemorizeMode) return;
     if (e.type === 'mousedown' && e.button !== 0) return;
+    if (e.touches && e.touches.length > 1) {
+      cancelPress();
+      return;
+    }
     const wrapper = e.target.closest('.ayah-wrapper');
     if (!wrapper) return;
     const ayah = ayahByNum.get(parseInt(wrapper.dataset.ayah, 10));
@@ -331,20 +355,31 @@ function setupDelegatedAyahEvents() {
       if (!isMoved) {
         showAyahMenu(touchStartX, touchStartY, ayah, wrapper);
         if (navigator.vibrate) {
-          try { navigator.vibrate(40); } catch {}
+          try { navigator.vibrate(20); } catch {}
         }
       }
-    }, 480);
+    }, 450);
   };
 
   const handleMove = (e) => {
     if (!pressTimer) return;
+    if (e.touches && e.touches.length > 1) {
+      isMoved = true;
+      cancelPress();
+      return;
+    }
     const pt = e.touches ? e.touches[0] : e;
-    if (Math.abs(pt.clientX - touchStartX) > 18 || Math.abs(pt.clientY - touchStartY) > 18) {
+    if (Math.hypot(pt.clientX - touchStartX, pt.clientY - touchStartY) > 6) {
       isMoved = true;
       cancelPress();
     }
   };
+
+  const viewportEl = document.querySelector('.quran-reader-viewport');
+  viewportEl?.addEventListener('scroll', () => {
+    isMoved = true;
+    cancelPress();
+  }, { passive: true });
 
   containerEl.addEventListener('touchstart', handleStart, { passive: true });
   containerEl.addEventListener('touchmove', handleMove, { passive: true });
@@ -485,18 +520,6 @@ function ensureSpeechController() {
 
 function checkRecitation(transcript, finalCount) {
   if (!isMemorizeMode || !currentSurah || currentMemorizeIndex >= currentSurah.ayahs.length) return false;
-  if (Date.now() - lastRevealTime < 120) return false;
-
-  // Special handling for Al-Fatiha: reciting Ayah 2 directly
-  if (currentSurah.number === 1 && currentMemorizeIndex === 0) {
-    const ayah2Text = currentSurah.ayahs[1]?.text || '';
-    if (compareTexts(transcript, ayah2Text)) {
-      consumedFinalWordsCount = finalCount;
-      revealAyah(1);
-      revealAyah(2);
-      return true;
-    }
-  }
 
   const targetAyah = currentSurah.ayahs[currentMemorizeIndex];
   let targetText = targetAyah.text;
@@ -509,7 +532,7 @@ function checkRecitation(transcript, finalCount) {
   const spokenWords = normalizeArabicWords(transcript).split(' ').filter(Boolean);
   const recentSpoken = spokenWords.slice(-(Math.max(targetWords.length * 2, 24) + 8));
 
-  const { targetCount } = matchAyahPrefix(recentSpoken, targetWords);
+  const { targetCount, spokenCount } = matchAyahPrefix(recentSpoken, targetWords);
   const totalMatched = maxMatchedCountAtSessionStart + targetCount;
 
   if (totalMatched > maxMatchedCountForCurrentAyah) {
@@ -525,10 +548,22 @@ function checkRecitation(transcript, finalCount) {
     });
   }
 
-  const threshold = Math.ceil(allTargetWords.length * 0.85);
+  const isLastAyah = currentMemorizeIndex === currentSurah.ayahs.length - 1;
+  const threshold = Math.ceil(allTargetWords.length * (isLastAyah ? 0.8 : 0.85));
   if (maxMatchedCountForCurrentAyah >= threshold || compareTexts(transcript, targetText)) {
-    consumedFinalWordsCount = finalCount;
+    // Advance consumedFinalWordsCount only by words actually matched so the next/last ayah
+    // spoken in the same breath is NOT discarded!
+    const availableFinal = Math.max(0, finalCount - consumedFinalWordsCount);
+    const consumedNow = Math.min(availableFinal, spokenCount > 0 ? spokenCount : allTargetWords.length);
+    consumedFinalWordsCount += consumedNow;
+
+    const remainingSpoken = spokenCount > 0 ? spokenWords.slice(spokenCount).join(' ').trim() : '';
     revealAyah(currentMemorizeIndex + 1);
+
+    // If user already continued into the next/last ayah in one breath, match it immediately
+    if (remainingSpoken && currentMemorizeIndex < currentSurah.ayahs.length) {
+      checkRecitation(remainingSpoken, finalCount);
+    }
     return true;
   }
 
@@ -717,8 +752,13 @@ function handlePinSubmit() {
 
 function showAyahMenu(clientX, clientY, ayah, wrapper) {
   if (isMemorizeMode) return;
+  if (selectedWrapper) selectedWrapper.classList.remove('ayah-selected');
   selectedAyah = ayah;
   selectedWrapper = wrapper;
+  if (selectedWrapper) {
+    selectedWrapper.classList.add('ayah-selected');
+    document.getElementById('ayah-container')?.classList.add('mushaf-has-focus');
+  }
 
   const menu = document.getElementById('ayah-context-menu');
   const bubble = document.getElementById('ctx-bubble');
@@ -750,15 +790,21 @@ function hideAyahMenu() {
   const menu = document.getElementById('ayah-context-menu');
   if (!menu) return;
   menu.classList.remove('active');
+  document.getElementById('ayah-container')?.classList.remove('mushaf-has-focus');
+  if (selectedWrapper) {
+    selectedWrapper.classList.remove('ayah-selected');
+  }
   setTimeout(() => {
     if (!menu.classList.contains('active')) {
       menu.classList.add('hidden');
     }
-  }, 250);
+  }, 110);
 }
 
 function playSelectedAyah() {
-  if (selectedAyah) audioPlayer.playAyah(selectedAyah);
+  if (selectedAyah && currentSurah) {
+    audioPlayer.playFullSurah(currentSurah.number, false, selectedAyah.numberInSurah);
+  }
   hideAyahMenu();
 }
 
@@ -785,8 +831,55 @@ function bookmarkSelectedAyah() {
   hideAyahMenu();
 }
 
+function getFormattedSelectedAyahText() {
+  if (!selectedAyah || !currentSurah) return null;
+  let text = selectedAyah.text || '';
+  if (currentSurah.number !== 1 && currentSurah.number !== 9 && selectedAyah.numberInSurah === 1) {
+    text = stripBismillah(text);
+  }
+  return `﴿ ${text} ﴾\n[${currentSurah.name} : ${toArabicNum(selectedAyah.numberInSurah)}]`;
+}
+
+async function copySelectedAyah() {
+  const formatted = getFormattedSelectedAyahText();
+  hideAyahMenu();
+  if (!formatted) return;
+  try {
+    await navigator.clipboard.writeText(formatted);
+    showToast(getLang() === 'ar' ? 'تم نسخ الآية' : 'Ayah copied', 'success', 1800);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = formatted;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch {}
+    ta.remove();
+    showToast(getLang() === 'ar' ? 'تم نسخ الآية' : 'Ayah copied', 'success', 1800);
+  }
+}
+
+async function shareSelectedAyah() {
+  const formatted = getFormattedSelectedAyahText();
+  const surahName = currentSurah?.name || '';
+  hideAyahMenu();
+  if (!formatted) return;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: surahName, text: formatted });
+      return;
+    } catch {}
+  }
+  try {
+    await navigator.clipboard.writeText(formatted);
+    showToast(getLang() === 'ar' ? 'تم نسخ الآية للمشاركة' : 'Copied for sharing', 'success', 1800);
+  } catch {}
+}
+
 export function cleanup() {
   isMounted = false;
+  audioPlayer.isBlocked = false;
   audioPlayer.stop();
   closeReciterModal();
   hideAyahMenu();

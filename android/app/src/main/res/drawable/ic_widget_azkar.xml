@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Crisp Islamic Crescent + 4-Pointed Star for Azkar -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M15.8,16.9A7.2,7.2 0,0 1,8.1 5.4a0.75,0.75 0,0 0,-0.88 -1.07A8.8,8.8 0,1 0,19.63 16.78a0.75,0.75 0,0 0,-1.07 -0.88,7.1 7.1,0 0,1 -2.76,1.0z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M17.2,4.2l0.7,2.0 2.0,0.7 -2.0,0.7 -0.7,2.0 -0.7,-2.0 -2.0,-0.7 2.0,-0.7z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M19.8,10.0l0.4,1.1 1.1,0.4 -1.1,0.4 -0.4,1.1 -0.4,-1.1 -1.1,-0.4 1.1,-0.4z" />
+</vector>

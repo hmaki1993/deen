@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_azkar_item_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layoutDirection="rtl"
+    android:orientation="vertical"
+    android:paddingLeft="2dp"
+    android:paddingTop="4dp"
+    android:paddingRight="2dp"
+    android:paddingBottom="4dp">
+
+    <LinearLayout
+        android:id="@+id/widget_azkar_card_box"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/tasbeeh_widget_azkar_card"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingLeft="14dp"
+        android:paddingTop="12dp"
+        android:paddingRight="14dp"
+        android:paddingBottom="10dp">
+
+        <TextView
+            android:id="@+id/widget_azkar_item_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="@font/amiri_bold"
+            android:gravity="center"
+            android:lineSpacingMultiplier="1.38"
+            android:textColor="#F3F2EE"
+            android:textSize="17.5sp" />
+
+        <TextView
+            android:id="@+id/widget_azkar_item_ref"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:fontFamily="@font/amiri_bold"
+            android:gravity="center"
+            android:lineSpacingMultiplier="1.2"
+            android:textColor="#B8B8C4"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/widget_azkar_item_pill"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/tasbeeh_widget_pill_bg"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:minWidth="86dp"
+            android:paddingLeft="14dp"
+            android:paddingTop="5dp"
+            android:paddingRight="14dp"
+            android:paddingBottom="5dp"
+            android:textColor="#E2C992"
+            android:textSize="14.5sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+</LinearLayout>

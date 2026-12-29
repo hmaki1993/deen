@@ -87,36 +87,63 @@ export function computeQiblaBearing(latitude, longitude) {
   return ((theta % 360) + 360) % 360;
 }
 
+export const HIJRI_MONTHS_AR = [
+  'محرم',
+  'صفر',
+  'ربيع الأول',
+  'ربيع الآخر',
+  'جمادى الأولى',
+  'جمادى الآخرة',
+  'رجب',
+  'شعبان',
+  'رمضان',
+  'شوال',
+  'ذو القعدة',
+  'ذو الحجة',
+];
+
+export const HIJRI_MONTHS_EN = [
+  'Muharram',
+  'Safar',
+  "Rabi' al-Awwal",
+  "Rabi' al-Thani",
+  'Jumada al-Ula',
+  'Jumada al-Akhirah',
+  'Rajab',
+  "Sha'ban",
+  'Ramadan',
+  'Shawwal',
+  "Dhu al-Qi'dah",
+  'Dhu al-Hijjah',
+];
+
 /**
  * Format Hijri & Gregorian date metadata offline matching Aladhan API's `date` shape.
+ * Uses numeric Hijri month lookup to avoid Android WebView's ICU bug that prints
+ * Gregorian month names (e.g. "July" instead of "Rajab") for English Islamic dates.
  */
 export function computeOfflineDateMeta(date = new Date()) {
   let day = '1';
   let year = '1448';
-  let monthAr = 'رمضان';
-  let monthEn = 'Ramadan';
+  let monthNum = 1;
 
   try {
-    const arParts = new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura-nu-latn', {
+    const numParts = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura-nu-latn', {
       day: 'numeric',
-      month: 'long',
+      month: 'numeric',
       year: 'numeric',
     }).formatToParts(date);
-    for (const p of arParts) {
+    for (const p of numParts) {
       if (p.type === 'day') day = p.value;
-      if (p.type === 'month') monthAr = p.value;
+      if (p.type === 'month') monthNum = Math.max(1, Math.min(12, parseInt(p.value, 10) || 1));
       if (p.type === 'year') year = p.value;
-    }
-
-    const enParts = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura-nu-latn', {
-      month: 'long',
-    }).formatToParts(date);
-    for (const p of enParts) {
-      if (p.type === 'month') monthEn = p.value;
     }
   } catch {
     // Keep safe defaults on very old WebViews
   }
+
+  const monthAr = HIJRI_MONTHS_AR[monthNum - 1] || HIJRI_MONTHS_AR[0];
+  const monthEn = HIJRI_MONTHS_EN[monthNum - 1] || HIJRI_MONTHS_EN[0];
 
   let readable = date.toDateString();
   try {
@@ -134,16 +161,35 @@ export function computeOfflineDateMeta(date = new Date()) {
     hijri: {
       day,
       year,
-      month: { ar: monthAr, en: monthEn },
+      month: { number: monthNum, ar: monthAr, en: monthEn },
     },
   };
 }
 
+const METHOD_ANGLES = {
+  1: { fajr: 18.0, isha: 18.0 },   // Karachi (Pakistan / India / Bangladesh)
+  2: { fajr: 15.0, isha: 15.0 },   // ISNA (North America)
+  3: { fajr: 18.0, isha: 17.0 },   // Muslim World League (Europe / Global)
+  4: { fajr: 18.5, ishaMin: 90 },  // Umm Al-Qura (Saudi Arabia)
+  5: { fajr: 19.5, isha: 17.5 },   // Egyptian General Authority of Survey
+  8: { fajr: 19.5, ishaMin: 90 },  // Gulf Region
+  9: { fajr: 18.0, isha: 17.5 },   // Kuwait
+  10: { fajr: 18.0, ishaMin: 90 }, // Qatar
+  11: { fajr: 20.0, isha: 18.0 },  // Singapore
+  12: { fajr: 12.0, isha: 12.0 },  // France (UOIF)
+  13: { fajr: 18.0, isha: 17.0 },  // Turkey (Diyanet)
+  16: { fajr: 18.2, isha: 18.2 },  // Dubai / UAE
+  18: { fajr: 18.0, isha: 18.0 },  // Tunisia
+  19: { fajr: 18.0, isha: 17.0 },  // Algeria
+  21: { fajr: 19.0, isha: 17.0 },  // Morocco
+  23: { fajr: 18.0, isha: 18.0 },  // Jordan
+};
+
 /**
- * Compute daily prayer schedule offline (Egyptian General Authority of Survey — Method 5,
- * with automatic high-latitude safety clamping).
+ * Compute daily prayer schedule offline using the detected country's official calculation method
+ * (defaults to Method 5 — Egyptian General Authority of Survey).
  */
-export function computeOfflinePrayerData(latitude, longitude, date = new Date()) {
+export function computeOfflinePrayerData(latitude, longitude, date = new Date(), methodId = 5) {
   const tzHours = -date.getTimezoneOffset() / 60;
   const jd =
     julianDate(date.getFullYear(), date.getMonth() + 1, date.getDate()) +
@@ -153,6 +199,15 @@ export function computeOfflinePrayerData(latitude, longitude, date = new Date())
 
   const midDay = fixHour(12.0 + tzHours - longitude / 15.0 - eqt);
 
+  const hourAngleForAltitudeRaw = (altDeg) => {
+    const num = dsin(altDeg) - dsin(latitude) * dsin(decl);
+    const den = dcos(latitude) * dcos(decl);
+    if (Math.abs(den) < 1e-6) return NaN;
+    const ratio = num / den;
+    if (ratio < -1 || ratio > 1) return NaN;
+    return darccos(ratio) / 15.0;
+  };
+
   const hourAngleForAltitude = (altDeg) => {
     const num = dsin(altDeg) - dsin(latitude) * dsin(decl);
     const den = dcos(latitude) * dcos(decl);
@@ -160,22 +215,38 @@ export function computeOfflinePrayerData(latitude, longitude, date = new Date())
     return darccos(ratio) / 15.0;
   };
 
-  // Method 5 (Egyptian General Authority of Survey): Fajr -19.5°, Isha -17.5°
-  const fajrDiff = hourAngleForAltitude(-19.5);
+  const cfg = METHOD_ANGLES[methodId] || METHOD_ANGLES[5];
   const sunriseDiff = hourAngleForAltitude(-0.8333);
-  const ishaDiff = hourAngleForAltitude(-17.5);
+  const sunriseTime = midDay - sunriseDiff;
+  const maghribTime = midDay + sunriseDiff;
+  const nightDuration = fixHour(sunriseTime - maghribTime);
+
+  const fajrDiffRaw = hourAngleForAltitudeRaw(-cfg.fajr);
+  const fajrTime = Number.isNaN(fajrDiffRaw)
+    ? sunriseTime - (cfg.fajr / 60.0) * nightDuration
+    : midDay - fajrDiffRaw;
+
+  let ishaTime;
+  if (cfg.ishaMin) {
+    ishaTime = maghribTime + cfg.ishaMin / 60;
+  } else {
+    const ishaDiffRaw = hourAngleForAltitudeRaw(-cfg.isha);
+    ishaTime = Number.isNaN(ishaDiffRaw)
+      ? maghribTime + (cfg.isha / 60.0) * nightDuration
+      : midDay + ishaDiffRaw;
+  }
 
   // Shafi'i / Standard Asr: shadow length = 1 + tan(|lat - decl|)
   const asrAlt = darccot(1.0 + dtan(Math.abs(latitude - decl)));
   const asrDiff = hourAngleForAltitude(asrAlt);
 
   const timings = {
-    Fajr: formatHoursToHHMM(midDay - fajrDiff),
-    Sunrise: formatHoursToHHMM(midDay - sunriseDiff),
-    Dhuhr: formatHoursToHHMM(midDay + 1 / 60),
+    Fajr: formatHoursToHHMM(fajrTime),
+    Sunrise: formatHoursToHHMM(sunriseTime),
+    Dhuhr: formatHoursToHHMM(midDay),
     Asr: formatHoursToHHMM(midDay + asrDiff),
-    Maghrib: formatHoursToHHMM(midDay + sunriseDiff + 1 / 60),
-    Isha: formatHoursToHHMM(midDay + ishaDiff),
+    Maghrib: formatHoursToHHMM(maghribTime),
+    Isha: formatHoursToHHMM(ishaTime),
   };
 
   return {
@@ -183,4 +254,89 @@ export function computeOfflinePrayerData(latitude, longitude, date = new Date())
     date: computeOfflineDateMeta(date),
     offline: true,
   };
+}
+
+function parseTimeToMins(hhmm) {
+  if (typeof hhmm !== 'string') return null;
+  const clean = hhmm.replace(/\s*\(.*\)/, '').trim();
+  const [h, m] = clean.split(':').map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+  return h * 60 + m;
+}
+
+function minsToHHMM(totalMins) {
+  const norm = ((Math.round(totalMins) % 1440) + 1440) % 1440;
+  const hh = Math.floor(norm / 60);
+  const mm = norm % 60;
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+/**
+ * Compute Islamic Nafl times offline from daily timings:
+ * - Duha start: 15 min after Sunrise (ends 10 min before Dhuhr)
+ * - Islamic Midnight: midpoint between Maghrib and next Fajr
+ * - Last Third of Night (Qiyam): Maghrib + 2/3 of night duration
+ */
+export function computeNaflTimes(timings) {
+  if (!timings) return null;
+  const sunriseM = parseTimeToMins(timings.Sunrise);
+  const dhuhrM = parseTimeToMins(timings.Dhuhr);
+  const maghribM = parseTimeToMins(timings.Maghrib);
+  const fajrM = parseTimeToMins(timings.Fajr);
+  if (sunriseM === null || maghribM === null || fajrM === null) return null;
+
+  const duhaStartM = sunriseM + 15;
+  const duhaEndM = dhuhrM !== null ? dhuhrM - 10 : sunriseM + 330;
+  const nightMins = fajrM > maghribM ? fajrM - maghribM : 1440 - maghribM + fajrM;
+  const midnightM = maghribM + nightMins / 2;
+  const lastThirdM = maghribM + (nightMins * 2) / 3;
+
+  return {
+    duhaStart: minsToHHMM(duhaStartM),
+    duhaEnd: minsToHHMM(duhaEndM),
+    midnight: minsToHHMM(midnightM),
+    lastThirdStart: minsToHHMM(lastThirdM),
+  };
+}
+
+/**
+ * Detect Islamic Sunnah occasions & fasting days for any Gregorian date offline.
+ */
+export function getSunnahOccasionForDate(date = new Date()) {
+  const meta = computeOfflineDateMeta(date);
+  const hDay = parseInt(meta?.hijri?.day, 10) || 1;
+  const hMonth = meta?.hijri?.month?.number || 1;
+  const dow = date.getDay(); // 0=Sun..6=Sat
+
+  if (hMonth === 12 && hDay === 9) {
+    return { id: 'arafah', fasting: true, ar: 'يوم عرفة', en: 'Day of Arafah' };
+  }
+  if (hMonth === 1 && hDay === 10) {
+    return { id: 'ashura', fasting: true, ar: 'يوم عاشوراء', en: 'Day of Ashura' };
+  }
+  if (hMonth === 1 && hDay === 9) {
+    return { id: 'tasua', fasting: true, ar: 'يوم تاسوعاء', en: "Day of Tasu'a" };
+  }
+  if (hMonth === 9) {
+    return { id: 'ramadan', fasting: false, ar: `رمضان ${hDay}`, en: `Ramadan ${hDay}` };
+  }
+  if (hDay === 13 || hDay === 14 || hDay === 15) {
+    return { id: 'white_days', fasting: true, ar: 'الأيام البيض', en: 'White Days Fasting' };
+  }
+  if (dow === 1) {
+    return { id: 'monday', fasting: true, ar: 'صيام الإثنين', en: 'Monday Sunnah Fast' };
+  }
+  if (dow === 4) {
+    return { id: 'thursday', fasting: true, ar: 'صيام الخميس', en: 'Thursday Sunnah Fast' };
+  }
+  if (dow === 5) {
+    return { id: 'friday', fasting: false, ar: 'الجمعة • سورة الكهف', en: 'Friday • Surah Al-Kahf' };
+  }
+  return null;
+}
+
+export function getTomorrowFastingOccasion(date = new Date()) {
+  const tmr = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1, 12, 0, 0);
+  const occ = getSunnahOccasionForDate(tmr);
+  return occ && occ.fasting ? occ : null;
 }

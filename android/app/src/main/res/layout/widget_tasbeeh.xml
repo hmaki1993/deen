@@ -1,173 +1,473 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/tasbeeh_widget_bg_idle"
-    android:layoutDirection="ltr"
-    android:orientation="vertical"
-    android:paddingLeft="14dp"
-    android:paddingTop="12dp"
-    android:paddingRight="14dp"
-    android:paddingBottom="12dp">
+    android:layoutDirection="ltr">
 
-    <!-- Top Control Bar: Outline-Only Start/Stop + Dhikr Switcher + Open App -->
+    <!-- Single Unified Seamless Card Background (covers top icon bar + content with ZERO seam!) -->
+    <ImageView
+        android:id="@+id/widget_bg_image"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:src="@drawable/tasbeeh_widget_bg_idle" />
+
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:layout_height="match_parent"
+        android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/widget_toggle_btn"
-            android:layout_width="74dp"
-            android:layout_height="36dp"
-            android:background="@drawable/tasbeeh_widget_btn_start"
-            android:gravity="center"
-            android:includeFontPadding="false"
-            android:letterSpacing="0.06"
-            android:shadowColor="#CC000000"
-            android:shadowDy="1"
-            android:shadowRadius="3"
-            android:singleLine="true"
-            android:text="▶ START"
-            android:textColor="#F2D272"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
+        <!-- Seamless Integrated Top Icon Bar (Part of the Widget Card!) -->
         <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="8dp"
-            android:layout_marginRight="8dp"
-            android:layout_weight="1"
+            android:id="@+id/widget_top_dock"
+            android:layout_width="match_parent"
+            android:layout_height="38dp"
             android:gravity="center_vertical"
-            android:orientation="vertical">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:id="@+id/widget_prev_btn"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:gravity="center"
-                    android:includeFontPadding="false"
-                    android:shadowColor="#CC000000"
-                    android:shadowDy="1"
-                    android:shadowRadius="3"
-                    android:text="‹"
-                    android:textColor="#E5C158"
-                    android:textSize="18sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/widget_dhikr_name"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginLeft="2dp"
-                    android:layout_marginRight="2dp"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:gravity="center"
-                    android:includeFontPadding="false"
-                    android:shadowColor="#CC000000"
-                    android:shadowDy="1"
-                    android:shadowRadius="3"
-                    android:singleLine="true"
-                    android:text="Astaghfirullah"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/widget_next_btn"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:gravity="center"
-                    android:includeFontPadding="false"
-                    android:shadowColor="#CC000000"
-                    android:shadowDy="1"
-                    android:shadowRadius="3"
-                    android:text="›"
-                    android:textColor="#E5C158"
-                    android:textSize="18sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
+            android:layoutDirection="rtl"
+            android:orientation="horizontal"
+            android:paddingLeft="10dp"
+            android:paddingTop="4dp"
+            android:paddingRight="10dp"
+            android:paddingBottom="3dp">
 
             <TextView
-                android:id="@+id/widget_status_count"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:ellipsize="end"
+                android:id="@+id/widget_calendar_btn"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginLeft="2dp"
+                android:layout_marginRight="2dp"
+                android:layout_weight="1"
+                android:background="@drawable/tasbeeh_widget_pill_ripple"
                 android:gravity="center"
                 android:includeFontPadding="false"
-                android:letterSpacing="0.03"
-                android:shadowColor="#CC000000"
-                android:shadowDy="1"
-                android:shadowRadius="3"
+                android:text="⚙"
+                android:textColor="#E2C992"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <FrameLayout
+                android:id="@+id/widget_tab_home"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginLeft="2dp"
+                android:layout_marginRight="2dp"
+                android:layout_weight="1"
+                android:background="@android:color/transparent">
+
+                <ImageView
+                    android:id="@+id/widget_tab_home_bg"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:scaleType="fitXY"
+                    android:src="@drawable/tasbeeh_widget_tab_active" />
+
+                <ImageView
+                    android:id="@+id/widget_tab_home_icon"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_gravity="center"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_widget_home" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:id="@+id/widget_tab_mushaf"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginLeft="2dp"
+                android:layout_marginRight="2dp"
+                android:layout_weight="1"
+                android:background="@android:color/transparent">
+
+                <ImageView
+                    android:id="@+id/widget_tab_mushaf_bg"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:scaleType="fitXY"
+                    android:src="@drawable/tasbeeh_widget_tab_inactive" />
+
+                <ImageView
+                    android:id="@+id/widget_tab_mushaf_icon"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_gravity="center"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_widget_quran" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:id="@+id/widget_tab_azkar"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginLeft="2dp"
+                android:layout_marginRight="2dp"
+                android:layout_weight="1"
+                android:background="@android:color/transparent">
+
+                <ImageView
+                    android:id="@+id/widget_tab_azkar_bg"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:scaleType="fitXY"
+                    android:src="@drawable/tasbeeh_widget_tab_inactive" />
+
+                <ImageView
+                    android:id="@+id/widget_tab_azkar_icon"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_gravity="center"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_widget_azkar" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/widget_toggle_btn"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginLeft="2dp"
+                android:layout_marginRight="2dp"
+                android:layout_weight="1"
+                android:background="@drawable/tasbeeh_widget_pill_ripple"
+                android:gravity="center"
+                android:includeFontPadding="false"
                 android:singleLine="true"
-                android:text="TODAY 0  ·  TOTAL 0"
-                android:textColor="#D0D0E0"
-                android:textSize="9.5sp" />
+                android:text="▶"
+                android:textColor="#E2C992"
+                android:textSize="15sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
         <TextView
-            android:id="@+id/widget_calendar_btn"
-            android:layout_width="30dp"
-            android:layout_height="30dp"
-            android:background="@drawable/tasbeeh_widget_arrow_bg"
-            android:gravity="center"
-            android:includeFontPadding="false"
-            android:shadowColor="#CC000000"
-            android:shadowDy="1"
-            android:shadowRadius="3"
-            android:text="↗"
-            android:textColor="#E5C158"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+            android:id="@+id/widget_top_dock_divider"
+            android:layout_width="match_parent"
+            android:layout_height="0.8dp"
+            android:layout_marginLeft="14dp"
+            android:layout_marginRight="14dp"
+            android:background="#20FFFFFF" />
+
+        <!-- Main Widget Content Area -->
+        <FrameLayout
+            android:id="@+id/widget_card_container"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+        <!-- MODE 0: Normal Home/Tasbeeh/Prayer/Calendar View -->
+        <LinearLayout
+            android:id="@+id/widget_main_mode_container"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layoutDirection="ltr"
+            android:orientation="vertical"
+            android:paddingLeft="11dp"
+            android:paddingTop="7dp"
+            android:paddingRight="11dp"
+            android:paddingBottom="7dp">
+
+    <!-- Hidden legacy dhikr switcher IDs kept for RemoteViews compatibility -->
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:visibility="gone">
+        <TextView android:id="@+id/widget_prev_btn" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+        <TextView android:id="@+id/widget_dhikr_name" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+        <TextView android:id="@+id/widget_next_btn" android:layout_width="wrap_content" android:layout_height="wrap_content" />
     </LinearLayout>
 
-    <!-- Built-in Minimalist English Calendar Section -->
+    <!-- Synced Luxury Clock Section (Enlarged!) -->
+    <FrameLayout
+        android:id="@+id/widget_clock_section"
+        android:layout_width="match_parent"
+        android:layout_height="156dp"
+        android:layout_marginTop="2dp"
+        android:layout_marginBottom="4dp">
+
+        <ImageView
+            android:id="@+id/widget_clock_bitmap"
+            android:layout_width="150dp"
+            android:layout_height="150dp"
+            android:layout_gravity="center"
+            android:scaleType="fitCenter" />
+
+        <AnalogClock
+            android:id="@+id/widget_clock_analog"
+            android:layout_width="150dp"
+            android:layout_height="150dp"
+            android:layout_gravity="center"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/widget_clock_digital_wrap"
+            android:layout_width="150dp"
+            android:layout_height="150dp"
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextClock
+                android:id="@+id/widget_clock_digital_time"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:format12Hour="h:mm"
+                android:format24Hour="HH:mm"
+                android:includeFontPadding="false"
+                android:text="12:00"
+                android:textColor="#F3F2EE"
+                android:textSize="26sp"
+                android:textStyle="bold" />
+
+            <TextClock
+                android:id="@+id/widget_clock_digital_ampm"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:format12Hour="EEE · a"
+                android:format24Hour="EEE · dd MMM"
+                android:includeFontPadding="false"
+                android:letterSpacing="0.08"
+                android:text="WED · PM"
+                android:textColor="#E2C992"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </FrameLayout>
+
+    <!-- Date Row cleanly positioned right below the Clock -->
+    <TextView
+        android:id="@+id/widget_status_count"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:layout_marginBottom="4dp"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:letterSpacing="0.04"
+        android:singleLine="true"
+        android:text="DEC 16, 2026"
+        android:textColor="#B8B8C4"
+        android:textSize="12.5sp" />
+
+    <!-- Prayer Times & Live Next-Prayer Countdown (Borderless) -->
+    <LinearLayout
+        android:id="@+id/widget_prayer_section"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:layoutDirection="ltr"
+        android:orientation="vertical"
+        android:paddingLeft="3dp"
+        android:paddingTop="1dp"
+        android:paddingRight="3dp"
+        android:paddingBottom="1dp">
+
+        <!-- Next Prayer + Live Countdown Row -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="6dp"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/widget_prayer_next_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginRight="10dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:letterSpacing="0.06"
+                android:singleLine="true"
+                android:text="FAJR"
+                android:textColor="#E2C992"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <Chronometer
+                android:id="@+id/widget_prayer_countdown"
+                android:layout_width="wrap_content"
+                android:layout_height="26dp"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:letterSpacing="0.05"
+                android:paddingLeft="4dp"
+                android:paddingRight="2dp"
+                android:singleLine="true"
+                android:textColor="#FFE6A7"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_prayer_countdown_fallback"
+                android:layout_width="wrap_content"
+                android:layout_height="26dp"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:letterSpacing="0.05"
+                android:paddingLeft="4dp"
+                android:paddingRight="2dp"
+                android:singleLine="true"
+                android:text="-00:00"
+                android:textColor="#FFE6A7"
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- 6 Daily Prayers Strip (Fajr, Sunrise, Dhuhr, Asr, Maghrib, Isha) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layoutDirection="ltr"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/widget_prayer_0"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginRight="0.5dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:lineSpacingMultiplier="0.98"
+                android:maxLines="3"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp"
+                android:text="FAJR\n4:32 AM\n○"
+                android:textColor="#D8D8E6"
+                android:textSize="11.5sp" />
+
+            <TextView
+                android:id="@+id/widget_prayer_1"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="0.5dp"
+                android:layout_marginRight="0.5dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:lineSpacingMultiplier="0.98"
+                android:maxLines="3"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp"
+                android:text="SUNRISE\n6:02 AM\n "
+                android:textColor="#D8D8E6"
+                android:textSize="11.5sp" />
+
+            <TextView
+                android:id="@+id/widget_prayer_2"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="0.5dp"
+                android:layout_marginRight="0.5dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:lineSpacingMultiplier="0.98"
+                android:maxLines="3"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp"
+                android:text="DHUHR\n11:51 AM\n○"
+                android:textColor="#D8D8E6"
+                android:textSize="11.5sp" />
+
+            <TextView
+                android:id="@+id/widget_prayer_3"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="0.5dp"
+                android:layout_marginRight="0.5dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:lineSpacingMultiplier="0.98"
+                android:maxLines="3"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp"
+                android:text="ASR\n2:44 PM\n○"
+                android:textColor="#D8D8E6"
+                android:textSize="11.5sp" />
+
+            <TextView
+                android:id="@+id/widget_prayer_4"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="0.5dp"
+                android:layout_marginRight="0.5dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:lineSpacingMultiplier="0.98"
+                android:maxLines="3"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp"
+                android:text="MAGHRIB\n5:01 PM\n○"
+                android:textColor="#D8D8E6"
+                android:textSize="11.5sp" />
+
+            <TextView
+                android:id="@+id/widget_prayer_5"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="0.5dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:lineSpacingMultiplier="0.98"
+                android:maxLines="3"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp"
+                android:text="ISHA\n6:25 PM\n○"
+                android:textColor="#D8D8E6"
+                android:textSize="11.5sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Simple Hairline Divider -->
+    <TextView
+        android:id="@+id/widget_divider"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginLeft="6dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginRight="6dp"
+        android:layout_marginBottom="2dp"
+        android:background="#24FFFFFF" />
+
+    <!-- Monthly Dhikr Calendar (Borderless) -->
     <LinearLayout
         android:id="@+id/widget_calendar_section"
         android:layout_width="match_parent"
         android:layout_height="0dp"
+        android:layout_marginTop="2dp"
         android:layout_weight="1"
         android:layoutDirection="ltr"
-        android:orientation="vertical">
-
-        <!-- Hairline Divider -->
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginTop="8dp"
-            android:layout_marginBottom="7dp"
-            android:background="#33FFFFFF" />
+        android:orientation="vertical"
+        android:paddingLeft="2dp"
+        android:paddingTop="1dp"
+        android:paddingRight="2dp"
+        android:paddingBottom="1dp">
 
         <!-- Month Navigation Header -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="5dp"
+            android:layout_marginBottom="2dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <TextView
                 android:id="@+id/widget_cal_prev_month"
-                android:layout_width="26dp"
-                android:layout_height="24dp"
+                android:layout_width="28dp"
+                android:layout_height="20dp"
+                android:background="@drawable/tasbeeh_widget_ripple_borderless"
                 android:gravity="center"
                 android:includeFontPadding="false"
-                android:shadowColor="#CC000000"
-                android:shadowDy="1"
-                android:shadowRadius="3"
                 android:text="‹"
-                android:textColor="#E5C158"
+                android:textColor="#E2C992"
                 android:textSize="17sp"
                 android:textStyle="bold" />
 
@@ -178,119 +478,96 @@
                 android:layout_marginLeft="4dp"
                 android:layout_marginRight="4dp"
                 android:layout_weight="1"
+                android:background="@drawable/tasbeeh_widget_ripple_borderless"
                 android:ellipsize="end"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:letterSpacing="0.06"
-                android:shadowColor="#CC000000"
-                android:shadowDy="1"
-                android:shadowRadius="3"
                 android:singleLine="true"
                 android:text="DECEMBER 2026"
-                android:textColor="#FFFFFF"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/widget_cal_today_btn"
-                android:layout_width="wrap_content"
-                android:layout_height="22dp"
-                android:layout_marginRight="4dp"
-                android:background="@drawable/tasbeeh_cal_cell_data"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:letterSpacing="0.05"
-                android:paddingLeft="7dp"
-                android:paddingRight="7dp"
-                android:shadowColor="#CC000000"
-                android:shadowDy="1"
-                android:shadowRadius="3"
-                android:text="TODAY"
-                android:textColor="#F2D272"
-                android:textSize="8.5sp"
+                android:textColor="#F3F2EE"
+                android:textSize="12.5sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/widget_cal_next_month"
-                android:layout_width="26dp"
-                android:layout_height="24dp"
+                android:layout_width="28dp"
+                android:layout_height="20dp"
+                android:background="@drawable/tasbeeh_widget_ripple_borderless"
                 android:gravity="center"
                 android:includeFontPadding="false"
-                android:shadowColor="#CC000000"
-                android:shadowDy="1"
-                android:shadowRadius="3"
                 android:text="›"
-                android:textColor="#E5C158"
+                android:textColor="#E2C992"
                 android:textSize="17sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Weekday Headers: Clean English SUN .. SAT -->
+        <!-- Weekday Headers -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="4dp"
+            android:layout_marginBottom="2dp"
             android:layoutDirection="ltr"
             android:orientation="horizontal">
 
-            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:letterSpacing="0.05" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="2" android:text="SUN" android:textColor="#B8B8CC" android:textSize="8.5sp" android:textStyle="bold" />
-            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:letterSpacing="0.05" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="2" android:text="MON" android:textColor="#B8B8CC" android:textSize="8.5sp" android:textStyle="bold" />
-            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:letterSpacing="0.05" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="2" android:text="TUE" android:textColor="#B8B8CC" android:textSize="8.5sp" android:textStyle="bold" />
-            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:letterSpacing="0.05" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="2" android:text="WED" android:textColor="#B8B8CC" android:textSize="8.5sp" android:textStyle="bold" />
-            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:letterSpacing="0.05" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="2" android:text="THU" android:textColor="#B8B8CC" android:textSize="8.5sp" android:textStyle="bold" />
-            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:letterSpacing="0.05" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="2" android:text="FRI" android:textColor="#B8B8CC" android:textSize="8.5sp" android:textStyle="bold" />
-            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:letterSpacing="0.05" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="2" android:text="SAT" android:textColor="#B8B8CC" android:textSize="8.5sp" android:textStyle="bold" />
+            <TextView android:id="@+id/widget_cal_dow_0" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:letterSpacing="0.04" android:text="SUN" android:textColor="#858592" android:textSize="11sp" android:textStyle="bold" />
+            <TextView android:id="@+id/widget_cal_dow_1" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:letterSpacing="0.04" android:text="MON" android:textColor="#858592" android:textSize="11sp" android:textStyle="bold" />
+            <TextView android:id="@+id/widget_cal_dow_2" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:letterSpacing="0.04" android:text="TUE" android:textColor="#858592" android:textSize="11sp" android:textStyle="bold" />
+            <TextView android:id="@+id/widget_cal_dow_3" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:letterSpacing="0.04" android:text="WED" android:textColor="#858592" android:textSize="11sp" android:textStyle="bold" />
+            <TextView android:id="@+id/widget_cal_dow_4" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:letterSpacing="0.04" android:text="THU" android:textColor="#858592" android:textSize="11sp" android:textStyle="bold" />
+            <TextView android:id="@+id/widget_cal_dow_5" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:letterSpacing="0.04" android:text="FRI" android:textColor="#858592" android:textSize="11sp" android:textStyle="bold" />
+            <TextView android:id="@+id/widget_cal_dow_6" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:letterSpacing="0.04" android:text="SAT" android:textColor="#858592" android:textSize="11sp" android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- 6x7 Clean Open Calendar Grid (Outline ONLY for active/today/selected cells) -->
-        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginBottom="2dp" android:layoutDirection="ltr" android:orientation="horizontal">
-            <TextView android:id="@+id/cal_cell_0" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_1" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_2" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_3" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_4" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_5" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_6" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
+        <!-- 6x7 Calendar Grid -->
+        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginBottom="1dp" android:layoutDirection="ltr" android:orientation="horizontal">
+            <TextView android:id="@+id/cal_cell_0" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_1" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_2" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_3" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_4" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_5" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_6" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
         </LinearLayout>
 
-        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginBottom="2dp" android:layoutDirection="ltr" android:orientation="horizontal">
-            <TextView android:id="@+id/cal_cell_7" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_8" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_9" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_10" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_11" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_12" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_13" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginBottom="1dp" android:layoutDirection="ltr" android:orientation="horizontal">
+            <TextView android:id="@+id/cal_cell_7" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_8" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_9" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_10" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_11" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_12" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_13" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
         </LinearLayout>
 
-        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginBottom="2dp" android:layoutDirection="ltr" android:orientation="horizontal">
-            <TextView android:id="@+id/cal_cell_14" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_15" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_16" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_17" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_18" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_19" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_20" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginBottom="1dp" android:layoutDirection="ltr" android:orientation="horizontal">
+            <TextView android:id="@+id/cal_cell_14" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_15" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_16" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_17" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_18" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_19" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_20" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
         </LinearLayout>
 
-        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginBottom="2dp" android:layoutDirection="ltr" android:orientation="horizontal">
-            <TextView android:id="@+id/cal_cell_21" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_22" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_23" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_24" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_25" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_26" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_27" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginBottom="1dp" android:layoutDirection="ltr" android:orientation="horizontal">
+            <TextView android:id="@+id/cal_cell_21" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_22" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_23" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_24" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_25" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_26" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_27" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
         </LinearLayout>
 
-        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginBottom="2dp" android:layoutDirection="ltr" android:orientation="horizontal">
-            <TextView android:id="@+id/cal_cell_28" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_29" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_30" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_31" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_32" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_33" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_34" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginBottom="1dp" android:layoutDirection="ltr" android:orientation="horizontal">
+            <TextView android:id="@+id/cal_cell_28" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_29" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_30" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_31" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_32" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_33" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_34" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -301,82 +578,272 @@
             android:layout_weight="1"
             android:layoutDirection="ltr"
             android:orientation="horizontal">
-            <TextView android:id="@+id/cal_cell_35" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_36" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_37" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_38" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_39" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_40" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
-            <TextView android:id="@+id/cal_cell_41" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1.5dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.92" android:maxLines="2" android:shadowColor="#CC000000" android:shadowDy="1" android:shadowRadius="3" android:textSize="10sp" />
+            <TextView android:id="@+id/cal_cell_35" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_36" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_37" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_38" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_39" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_40" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+            <TextView android:id="@+id/cal_cell_41" android:layout_width="0dp" android:layout_height="match_parent" android:layout_margin="1dp" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:lineSpacingMultiplier="0.86" android:maxLines="2" android:paddingTop="1dp" android:paddingBottom="1dp" android:textSize="12.5sp" />
+        </LinearLayout>
+    </LinearLayout>
+
         </LinearLayout>
 
-        <!-- Outline-Only Selected Day Breakdown Box -->
+        <!-- MODE 1: Scrollable In-Widget Mushaf Page Reader (Amiri Quran Calligraphy) -->
         <LinearLayout
-            android:id="@+id/widget_cal_detail_box"
+            android:id="@+id/widget_mushaf_mode_container"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:background="@drawable/tasbeeh_widget_detail_bg"
+            android:layout_height="match_parent"
+            android:layoutDirection="rtl"
             android:orientation="vertical"
             android:paddingLeft="10dp"
-            android:paddingTop="6dp"
+            android:paddingTop="10dp"
             android:paddingRight="10dp"
-            android:paddingBottom="6dp">
+            android:paddingBottom="10dp"
+            android:visibility="gone">
+
+            <!-- Mushaf Page Header: Prev Page (Right in RTL) | Surah & Page | Next Page (Left in RTL) -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layoutDirection="rtl"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingBottom="6dp">
+
+                <TextView
+                    android:id="@+id/widget_mushaf_prev_page"
+                    android:layout_width="34dp"
+                    android:layout_height="30dp"
+                    android:background="@drawable/tasbeeh_widget_pill_bg"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:text="›"
+                    android:textColor="#E2C992"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:id="@+id/widget_mushaf_open_app"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="6dp"
+                    android:layout_marginRight="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/tasbeeh_widget_ripple_borderless"
+                    android:gravity="center"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/widget_mushaf_title"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:includeFontPadding="false"
+                        android:singleLine="true"
+                        android:text="سُورَةُ ٱلْفَاتِحَةِ"
+                        android:textColor="#E2C992"
+                        android:textSize="15.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/widget_mushaf_sub"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:includeFontPadding="false"
+                        android:singleLine="true"
+                        android:text="ص ١ / ٦٠٤ • الجزء ١"
+                        android:textColor="#B8B8C4"
+                        android:textSize="12.5sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/widget_mushaf_next_page"
+                    android:layout_width="34dp"
+                    android:layout_height="30dp"
+                    android:background="@drawable/tasbeeh_widget_pill_bg"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:text="‹"
+                    android:textColor="#E2C992"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widget_mushaf_bookmarks_btn"
+                    android:layout_width="34dp"
+                    android:layout_height="30dp"
+                    android:layout_marginRight="5dp"
+                    android:background="@drawable/tasbeeh_widget_pill_bg"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:text="★"
+                    android:textColor="#E2C992"
+                    android:textSize="16.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/widget_mushaf_divider"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginBottom="4dp"
+                android:background="#28E2C992" />
+
+            <!-- Scrollable Mushaf Text Container -->
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <ListView
+                    android:id="@+id/widget_mushaf_listview"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:cacheColorHint="#00000000"
+                    android:divider="#00000000"
+                    android:dividerHeight="0dp"
+                    android:fadingEdgeLength="14dp"
+                    android:listSelector="@android:color/transparent"
+                    android:requiresFadingEdge="vertical"
+                    android:scrollbars="none" />
+
+                <TextView
+                    android:id="@+id/widget_mushaf_empty"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:padding="16dp"
+                    android:text="جاري تحميل الصفحة..."
+                    android:textColor="#B8B8C4"
+                    android:textSize="15.5sp" />
+            </FrameLayout>
+        </LinearLayout>
+
+        <!-- MODE 2: In-Widget Interactive Azkar Reader (Amiri Font + 1-Tap Counter) -->
+        <LinearLayout
+            android:id="@+id/widget_azkar_mode_container"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layoutDirection="rtl"
+            android:orientation="vertical"
+            android:paddingLeft="10dp"
+            android:paddingTop="10dp"
+            android:paddingRight="10dp"
+            android:paddingBottom="10dp"
+            android:visibility="gone">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:layoutDirection="rtl"
+                android:orientation="horizontal"
+                android:paddingBottom="6dp">
 
                 <TextView
-                    android:id="@+id/widget_cal_detail_date"
+                    android:id="@+id/widget_azkar_btn_morning"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_height="30dp"
+                    android:layout_marginLeft="4dp"
                     android:layout_weight="1"
-                    android:ellipsize="end"
+                    android:background="@drawable/tasbeeh_widget_pill_bg"
+                    android:gravity="center"
                     android:includeFontPadding="false"
-                    android:letterSpacing="0.04"
-                    android:shadowColor="#CC000000"
-                    android:shadowDy="1"
-                    android:shadowRadius="3"
                     android:singleLine="true"
-                    android:text="DEC 2, 2026"
-                    android:textColor="#F2D272"
-                    android:textSize="9.5sp"
+                    android:text="أذكار الصباح"
+                    android:textColor="#E2C992"
+                    android:textSize="14sp"
                     android:textStyle="bold" />
 
                 <TextView
-                    android:id="@+id/widget_cal_detail_total"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
+                    android:id="@+id/widget_azkar_btn_evening"
+                    android:layout_width="0dp"
+                    android:layout_height="30dp"
+                    android:layout_marginLeft="4dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/tasbeeh_widget_ripple_borderless"
+                    android:gravity="center"
                     android:includeFontPadding="false"
-                    android:letterSpacing="0.04"
-                    android:shadowColor="#CC000000"
-                    android:shadowDy="1"
-                    android:shadowRadius="3"
                     android:singleLine="true"
-                    android:text="TOTAL: 0"
-                    android:textColor="#FFFFFF"
-                    android:textSize="9.5sp"
+                    android:text="أذكار المساء"
+                    android:textColor="#B8B8C4"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/widget_azkar_reset"
+                    android:layout_width="32dp"
+                    android:layout_height="30dp"
+                    android:background="@drawable/tasbeeh_widget_ripple_borderless"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:text="↺"
+                    android:textColor="#E2C992"
+                    android:textSize="17.5sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <TextView
-                android:id="@+id/widget_cal_detail_body"
+            <ListView
+                android:id="@+id/widget_azkar_listview"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:ellipsize="end"
-                android:includeFontPadding="false"
-                android:maxLines="2"
-                android:shadowColor="#CC000000"
-                android:shadowDy="1"
-                android:shadowRadius="3"
-                android:text="No dhikr logged"
-                android:textColor="#E2E2F0"
-                android:textSize="9.5sp" />
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:cacheColorHint="#00000000"
+                android:divider="#00000000"
+                android:dividerHeight="0dp"
+                android:fadingEdgeLength="14dp"
+                android:listSelector="@android:color/transparent"
+                android:requiresFadingEdge="vertical"
+                android:scrollbars="none" />
         </LinearLayout>
+
+        <!-- MODE 3: In-Widget Luxury Qibla Compass -->
+        <LinearLayout
+            android:id="@+id/widget_qibla_mode_container"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:layoutDirection="rtl"
+            android:orientation="vertical"
+            android:padding="14dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/widget_qibla_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="6dp"
+                android:includeFontPadding="false"
+                android:text="اتجاه القبلة"
+                android:textColor="#E2C992"
+                android:textSize="17.5sp"
+                android:textStyle="bold" />
+
+            <ImageView
+                android:id="@+id/widget_qibla_compass_bitmap"
+                android:layout_width="210dp"
+                android:layout_height="210dp"
+                android:scaleType="fitCenter" />
+
+            <TextView
+                android:id="@+id/widget_qibla_hint"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:text="من الشمال الحقيقي • اضغط لتشغيل البوصلة الحية"
+                android:textColor="#B8B8C4"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        </FrameLayout>
     </LinearLayout>
 
-</LinearLayout>
+</FrameLayout>

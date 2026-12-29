@@ -36,7 +36,15 @@ public class TasbeehPlugin extends Plugin {
     private final TasbeehStore.Listener stateListener = () -> {
         Context ctx = getContext();
         if (ctx != null) {
-            notifyListeners("tasbeehStateChanged", TasbeehStore.buildStatePayload(ctx));
+            // Lightweight payload: avoids cloning multi-month history on every state change
+            notifyListeners("tasbeehStateChanged", TasbeehStore.buildQuickControlPayload(ctx));
+        }
+    };
+
+    private final TasbeehStore.TickListener tickListener = result -> {
+        Context ctx = getContext();
+        if (ctx != null && hasListeners("tasbeehStateChanged")) {
+            notifyListeners("tasbeehStateChanged", TasbeehStore.buildFastTickPayload(ctx, result));
         }
     };
 
@@ -44,12 +52,14 @@ public class TasbeehPlugin extends Plugin {
     public void load() {
         super.load();
         TasbeehStore.addListener(stateListener);
+        TasbeehStore.addTickListener(tickListener);
         Context ctx = getContext();
         if (ctx != null) {
-            TasbeehWidgetProvider.updateAllWidgets(ctx);
+            TasbeehController.scheduleCoalescedWidgetUpdate(ctx);
             if (TasbeehStore.isActive(ctx)) {
                 TasbeehController.startMode(ctx, false);
             } else {
+                TasbeehOverlayManager.getInstance().prewarm(ctx);
                 TasbeehService.restoreOrphanedVolumeIfNeeded(ctx);
             }
         }
@@ -60,17 +70,23 @@ public class TasbeehPlugin extends Plugin {
         super.handleOnResume();
         Context ctx = getContext();
         if (ctx != null) {
-            if (TasbeehStore.isActive(ctx)) {
-                TasbeehOverlayManager.getInstance().showOrUpdate(ctx);
+            boolean active = TasbeehStore.isActive(ctx);
+            if (active) {
+                TasbeehOverlayManager.getInstance().showOrUpdate(ctx, false);
                 TasbeehService.notifyCaptureTopologyChanged(ctx);
+            } else {
+                TasbeehOverlayManager.getInstance().prewarm(ctx);
             }
-            notifyListeners("tasbeehStateChanged", TasbeehStore.buildStatePayload(ctx));
+            if (hasListeners("tasbeehStateChanged")) {
+                notifyListeners("tasbeehStateChanged", TasbeehStore.buildStatePayload(ctx));
+            }
         }
     }
 
     @Override
     protected void handleOnDestroy() {
         TasbeehStore.removeListener(stateListener);
+        TasbeehStore.removeTickListener(tickListener);
         super.handleOnDestroy();
     }
 
@@ -85,7 +101,7 @@ public class TasbeehPlugin extends Plugin {
         if (ctx != null) {
             TasbeehController.startMode(ctx, false);
         }
-        call.resolve(TasbeehStore.buildStatePayload(ctx));
+        call.resolve(TasbeehStore.buildQuickControlPayload(ctx));
     }
 
     @PluginMethod
@@ -94,7 +110,7 @@ public class TasbeehPlugin extends Plugin {
         if (ctx != null) {
             TasbeehController.stopMode(ctx);
         }
-        call.resolve(TasbeehStore.buildStatePayload(ctx));
+        call.resolve(TasbeehStore.buildQuickControlPayload(ctx));
     }
 
     @PluginMethod
@@ -103,7 +119,7 @@ public class TasbeehPlugin extends Plugin {
         if (ctx != null) {
             TasbeehController.toggleMode(ctx, false);
         }
-        call.resolve(TasbeehStore.buildStatePayload(ctx));
+        call.resolve(TasbeehStore.buildQuickControlPayload(ctx));
     }
 
     @PluginMethod
@@ -113,11 +129,11 @@ public class TasbeehPlugin extends Plugin {
         if (ctx != null) {
             TasbeehStore.setSelectedDhikrId(ctx, id);
             if (TasbeehStore.isActive(ctx)) {
-                TasbeehOverlayManager.getInstance().showOrUpdate(ctx);
+                TasbeehOverlayManager.getInstance().showOrUpdate(ctx, false);
             }
-            TasbeehWidgetProvider.updateAllWidgets(ctx);
+            TasbeehController.scheduleCoalescedWidgetUpdate(ctx);
         }
-        call.resolve(TasbeehStore.buildStatePayload(ctx));
+        call.resolve(TasbeehStore.buildQuickControlPayload(ctx));
     }
 
     @PluginMethod
@@ -151,10 +167,11 @@ public class TasbeehPlugin extends Plugin {
     @PluginMethod
     public void incrementManual(PluginCall call) {
         Context ctx = getContext();
+        TasbeehStore.IncrementResult res = null;
         if (ctx != null) {
-            TasbeehController.handleHardwareCount(ctx, TasbeehController.SOURCE_MANUAL);
+            res = TasbeehController.handleHardwareCount(ctx, TasbeehController.SOURCE_MANUAL);
         }
-        call.resolve(TasbeehStore.buildStatePayload(ctx));
+        call.resolve(TasbeehStore.buildFastTickPayload(ctx, res));
     }
 
     @PluginMethod
@@ -169,6 +186,19 @@ public class TasbeehPlugin extends Plugin {
             TasbeehWidgetProvider.updateAllWidgets(ctx);
         }
         call.resolve(TasbeehStore.buildStatePayload(ctx));
+    }
+
+    @PluginMethod
+    public void setOverlayAppearance(PluginCall call) {
+        Context ctx = getContext();
+        if (ctx != null) {
+            String style = call.getString("style", null);
+            Float opacity = call.getFloat("opacity", null);
+            String color = call.getString("color", null);
+            TasbeehStore.saveOverlayAppearance(ctx, style, opacity, color);
+            TasbeehOverlayManager.getInstance().applyAppearanceChange(ctx);
+        }
+        call.resolve(TasbeehStore.buildQuickControlPayload(ctx));
     }
 
     @PluginMethod
@@ -197,15 +227,12 @@ public class TasbeehPlugin extends Plugin {
     }
 
     @PluginMethod
-    public void openAccessibilitySettings(PluginCall call) {
+    public void setWidgetClockStyle(PluginCall call) {
         Context ctx = getContext();
+        String styleId = call.getString("styleId", "kohl_gold");
         if (ctx != null) {
-            try {
-                Intent intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                ctx.startActivity(intent);
-            } catch (Exception ignored) {
-            }
+            TasbeehStore.setWidgetClockStyle(ctx, styleId);
+            TasbeehWidgetProvider.updateAllWidgets(ctx);
         }
         JSObject ret = new JSObject();
         ret.put("success", true);

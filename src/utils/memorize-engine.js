@@ -127,9 +127,21 @@ export function wrapWordsInElement(el) {
   if (!el || el.dataset.wordsWrapped === 'true') return;
   const rawText = el.dataset.rawText ?? el.textContent ?? '';
   el.dataset.rawText = rawText;
-  const words = rawText.trim().split(/\s+/).filter(Boolean);
+  const rawTokens = rawText.trim().split(/\s+/).filter(Boolean);
+  // Keep standalone Quranic waqf/sajdah marks (ۛ ۖ ۗ ۩ ۞) attached to their preceding word
+  // so DOM .quran-word indices match normalized word indices 1:1 across all 6,236 ayahs!
+  const WAQF_ONLY_RE = /^[\u06D6-\u06ED\u06DE]+$/;
+  const words = [];
+  for (const tok of rawTokens) {
+    if (WAQF_ONLY_RE.test(tok) && words.length > 0) {
+      words[words.length - 1] += ` ${tok}`;
+    } else if (!WAQF_ONLY_RE.test(tok)) {
+      words.push(tok);
+    }
+  }
+  const safeEsc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   el.innerHTML = words
-    .map((word, idx) => `<span class="quran-word" data-word-idx="${idx}">${word}</span>`)
+    .map((word, idx) => `<span class="quran-word" data-word-idx="${idx}">${safeEsc(word)}</span>`)
     .join(' ');
   el.dataset.wordsWrapped = 'true';
 }

@@ -4,6 +4,7 @@
  * and reactive updates via CustomEvent dispatch.
  */
 
+import { Capacitor } from '@capacitor/core';
 import ar from './ar.js';
 import en from './en.js';
 
@@ -18,10 +19,21 @@ let currentLang = localStorage.getItem('deen-lang') || 'ar';
  * Sets lang attribute, text direction (RTL/LTR), and data-lang attribute.
  * @param {string} lang - Language code ('ar' or 'en')
  */
+export function syncWidgetLang(lang = currentLang) {
+  try {
+    if (Capacitor.isNativePlatform() && Capacitor?.Plugins?.DeenSystem?.setWidgetLanguage) {
+      Capacitor.Plugins.DeenSystem.setWidgetLanguage({ lang }).catch(() => {});
+    }
+  } catch {
+    // Ignore on web
+  }
+}
+
 function applyLang(lang) {
   document.documentElement.lang = lang;
   document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
   document.documentElement.setAttribute('data-lang', lang);
+  syncWidgetLang(lang);
 }
 
 // Initialize language on module load

@@ -3,16 +3,578 @@
  * Displays all 114 surahs with debounced, diacritic-insensitive Arabic & English search.
  */
 
-import { t } from '../i18n/index.js';
-import { getSurahList, searchSurahs, downloadFullQuranOffline } from '../api/quran.js';
-import { isFullQuranDownloaded } from '../utils/storage.js';
+import { t, getLang } from '../i18n/index.js';
+import {
+  getSurahListSync,
+  searchSurahs,
+  searchAyahs,
+  warmAyahSearchIndex,
+  resolvePageToSurahAyah,
+  getJuzForPage,
+  downloadFullQuranOffline,
+  getSurahMeta,
+  getPage,
+  getPageSync,
+  getSurahStartPage,
+  getPageForAyahSync,
+} from '../api/quran.js';
+import {
+  isFullQuranDownloaded,
+  getLastRead,
+  getBookmarks,
+  removeBookmark,
+  getKhatmahPlan,
+  saveKhatmahPlan,
+  clearKhatmahPlan,
+  getKhatmahDayRange,
+  getKhatmahTodaySummary,
+} from '../utils/storage.js';
+import { syncPrayerNotificationsIfEnabled } from '../api/prayer.js';
+import { JUZ_LIST } from '../utils/quran-metadata.js';
+import { HIZB_QUARTERS } from '../utils/hizb-quarters.js';
+import { normalizeArabicWords } from '../utils/arabic.js';
+import { formatNum, escapeHtml } from '../utils/helpers.js';
 import { showToast } from '../utils/toast.js';
 import { renderSurahCard } from '../components/surah-card.js';
 
-let allSurahs = [];
+let allSurahs = getSurahListSync();
+let activeTab = 'surahs'; // 'surahs' | 'juz' | 'bookmarks'
 let isMounted = false;
 let searchDebounceTimer = null;
 let autoWarmTimer = null;
+let pageWarmTimer = null;
+let ayahSearchSeq = 0;
+
+function prefetchQuranHash(href) {
+  const m = String(href || '').match(/^#\/quran\/(\d+)(?:\/(\d+))?$/);
+  if (!m) return;
+  const surahNum = parseInt(m[1], 10);
+  const ayahNum = m[2] ? parseInt(m[2], 10) : 1;
+  if (!Number.isFinite(surahNum) || surahNum < 1 || surahNum > 114) return;
+  const targetPage =
+    (ayahNum > 1 ? getPageForAyahSync(surahNum, ayahNum) : null) ||
+    getSurahStartPage(surahNum);
+  if (targetPage >= 1 && targetPage <= 604 && !getPageSync(targetPage)) {
+    getPage(targetPage).catch(() => {});
+  }
+}
+
+function warmLikelyQuranPages() {
+  if (pageWarmTimer) clearTimeout(pageWarmTimer);
+  pageWarmTimer = setTimeout(() => {
+    pageWarmTimer = null;
+    if (!isMounted) return;
+    const lr = getLastRead();
+    const lastPage =
+      lr?.pageNumber ||
+      (lr?.surahNumber ? getPageForAyahSync(lr.surahNumber, lr.ayahNumber || 1) || getSurahStartPage(lr.surahNumber) : 1);
+    if (lastPage >= 1 && lastPage <= 604 && !getPageSync(lastPage)) {
+      getPage(lastPage).catch(() => {});
+    }
+    if (!getPageSync(1)) {
+      getPage(1).catch(() => {});
+    }
+  }, 120);
+}
+const cachedSurahsHtml = new Map();
+const cachedJuzHtml = new Map();
+
+/**
+ * Static visual quarter-circle icon for each Rub' al-Hizb:
+ * - rub 1 (1st quarter / start of Hizb): Full circle (4/4)
+ * - rub 2 (2nd quarter): 3/4 circle (missing 1 quarter)
+ * - rub 3 (3rd quarter): 1/2 circle (missing half)
+ * - rub 4 (4th quarter): 1/4 circle (1 quarter remaining)
+ */
+function buildRubPieSvg(rub) {
+  let wedge = '';
+  if (rub === 1) {
+    wedge = `<circle class="juz-quarter-pie__fill" cx="18" cy="18" r="13" />`;
+  } else if (rub === 2) {
+    wedge = `<path class="juz-quarter-pie__fill" d="M 18 18 L 31 18 A 13 13 0 1 1 18 5 Z" />`;
+  } else if (rub === 3) {
+    wedge = `<path class="juz-quarter-pie__fill" d="M 18 18 L 18 31 A 13 13 0 0 1 18 5 Z" />`;
+  } else {
+    wedge = `<path class="juz-quarter-pie__fill" d="M 18 18 L 5 18 A 13 13 0 0 1 18 5 Z" />`;
+  }
+
+  return `<svg viewBox="0 0 36 36" aria-hidden="true">
+    <circle class="juz-quarter-pie__ring" cx="18" cy="18" r="13.5" />
+    ${wedge}
+    <line class="juz-quarter-pie__tick" x1="18" y1="5" x2="18" y2="31" />
+    <line class="juz-quarter-pie__tick" x1="5" y1="18" x2="31" y2="18" />
+  </svg>`;
+}
+
+function getRubOrdinalLabel(rub, isAr) {
+  if (isAr) {
+    if (rub === 1) return 'الربع الأول';
+    if (rub === 2) return 'الربع الثاني';
+    if (rub === 3) return 'الربع الثالث';
+    return 'الربع الرابع';
+  }
+  if (rub === 1) return '1st Quarter';
+  if (rub === 2) return '2nd Quarter';
+  if (rub === 3) return '3rd Quarter';
+  return '4th Quarter';
+}
+
+function buildFridayKahfMarkup() {
+  if (new Date().getDay() !== 5) return '';
+  return `<a href="#/quran/18" class="quran-kahf-pill quran-top-btn">
+      <span class="quran-kahf-pill__dot" aria-hidden="true">✦</span>
+      <span class="quran-kahf-pill__text">${t('quran_kahf_pill')}</span>
+    </a>`;
+}
+
+function parseTime24ToParts(hhmm) {
+  const [rawH, rawM] = String(hhmm || '21:00').split(':').map(Number);
+  const h24 = Number.isFinite(rawH) ? ((rawH % 24) + 24) % 24 : 21;
+  const m = Number.isFinite(rawM) ? ((rawM % 60) + 60) % 60 : 0;
+  return {
+    h12: h24 % 12 || 12,
+    minute: m,
+    period: h24 >= 12 ? 'PM' : 'AM',
+  };
+}
+
+function partsToTime24(h12, minute, period) {
+  const safeH12 = Math.max(1, Math.min(12, parseInt(h12, 10) || 9));
+  const safeMin = Math.max(0, Math.min(59, parseInt(minute, 10) || 0));
+  let h24 = safeH12 % 12;
+  if (period === 'PM') h24 += 12;
+  return `${String(h24).padStart(2, '0')}:${String(safeMin).padStart(2, '0')}`;
+}
+
+function formatKhatmahTime12(hhmm, isAr) {
+  const { h12, minute, period } = parseTime24ToParts(hhmm);
+  const mm = String(minute).padStart(2, '0');
+  if (isAr) {
+    return `${formatNum(h12)}:${formatNum(mm)} ${period === 'PM' ? 'م' : 'ص'}`;
+  }
+  return `${h12}:${mm} ${period}`;
+}
+
+function buildKhatmahDaysPreview(totalDays, isAr) {
+  const safeDays = Math.max(1, Math.min(365, parseInt(totalDays, 10) || 30));
+  const ppd = Math.max(1, Math.round(604 / safeDays));
+  const endDate = new Date();
+  endDate.setDate(endDate.getDate() + safeDays - 1);
+  let dateLabel = '';
+  try {
+    dateLabel = new Intl.DateTimeFormat(isAr ? 'ar-EG' : 'en-US', {
+      day: 'numeric',
+      month: 'short',
+    }).format(endDate);
+  } catch {
+    dateLabel = '';
+  }
+  if (isAr) {
+    return `${formatNum(ppd)} صفحة يومياً${dateLabel ? ` • الختم يوم ${dateLabel}` : ''}`;
+  }
+  return `${ppd} pages / day${dateLabel ? ` • Finishes ${dateLabel}` : ''}`;
+}
+
+function buildKhatmahScheduleRows(plan, summary, isAr) {
+  const rows = [];
+  const totalDays = plan.totalDays;
+  for (let d = 1; d <= totalDays; d++) {
+    const { startPage: startP, endPage: endP } = getKhatmahDayRange(d, totalDays);
+    const isToday = d === summary.dayNumber;
+    const isDone = plan.pagesCompleted >= endP;
+    const jStart = getJuzForPage(startP);
+    const jEnd = getJuzForPage(endP);
+    const juzStr =
+      jStart === jEnd
+        ? `${t('quran_juz')} ${formatNum(jStart)}`
+        : `${t('quran_juz')} ${formatNum(jStart)} – ${formatNum(jEnd)}`;
+    const dayTitle = isAr
+      ? `اليوم ${formatNum(d)}${isToday ? ' (اليوم)' : ''}`
+      : `Day ${d}${isToday ? ' (Today)' : ''}`;
+    const pageStr = isAr
+      ? `ص ${formatNum(startP)} – ${formatNum(endP)}`
+      : `P. ${startP} – ${endP}`;
+    rows.push(`
+      <button type="button" class="khatmah-day-row${isToday ? ' is-today' : ''}${isDone ? ' is-done' : ''}" data-khatmah-day-page="${startP}">
+        <span class="khatmah-day-row__dot" aria-hidden="true"></span>
+        <span class="khatmah-day-row__info">
+          <span class="khatmah-day-row__title">${dayTitle}</span>
+          <span class="khatmah-day-row__sub">${juzStr}</span>
+        </span>
+        <span class="khatmah-day-row__pages">${pageStr}</span>
+      </button>
+    `);
+    if (endP >= 604) break;
+  }
+  return rows.join('');
+}
+
+function buildKhatmahMarkup(isAr) {
+  const plan = getKhatmahPlan();
+  const summary = getKhatmahTodaySummary(plan);
+  const label = plan && summary
+    ? `${t('khatmah_title')} (${formatNum(summary.pct)}%)`
+    : `${t('khatmah_title')} — ${t('khatmah_start')}`;
+
+  return `
+    <button
+      type="button"
+      class="quran-icon-btn quran-top-btn${plan && summary ? ' is-active' : ''}"
+      id="khatmah-open-modal"
+      aria-label="${escapeHtml(label)}"
+      title="${escapeHtml(label)}"
+    >
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3.5" y="4.5" width="17" height="16" rx="3"/>
+        <path d="M8 2.5v4M16 2.5v4M3.5 9.5h17"/>
+        <path d="M9.5 15l2 2 3.5-4"/>
+      </svg>
+      ${plan && summary ? `<span class="quran-icon-btn__progress" aria-hidden="true"><span class="quran-icon-btn__progress-fill" style="width: ${summary.pct}%"></span></span>` : ''}
+    </button>
+  `;
+}
+
+function closeKhatmahModal() {
+  const modal = document.getElementById('khatmah-modal-sheet');
+  if (modal) modal.remove();
+  document.body.classList.remove('modal-open');
+}
+
+function openKhatmahModal(forceEditor = false) {
+  closeKhatmahModal();
+  const isAr = getLang() === 'ar';
+  const dir = isAr ? 'rtl' : 'ltr';
+  const plan = getKhatmahPlan();
+  let mode = forceEditor || !plan ? 'edit' : 'plan';
+
+  const modal = document.createElement('div');
+  modal.id = 'khatmah-modal-sheet';
+  modal.className = 'khatmah-modal-sheet';
+  modal.setAttribute('dir', dir);
+
+  const renderModalContent = () => {
+    const curPlan = getKhatmahPlan();
+    const summary = getKhatmahTodaySummary(curPlan);
+
+    if (mode === 'plan' && curPlan && summary) {
+      const rangeStr = isAr
+        ? `ص ${formatNum(summary.targetStartPage)} – ${formatNum(summary.targetEndPage)}`
+        : `P. ${summary.targetStartPage} – ${summary.targetEndPage}`;
+      const metaLine = isAr
+        ? `اليوم ${formatNum(summary.dayNumber)} من ${formatNum(summary.totalDays)} • ${formatNum(summary.pagesPerDay)} صفحة/يوم • ${formatNum(summary.pct)}%`
+        : `Day ${summary.dayNumber} of ${summary.totalDays} • ${summary.pagesPerDay} pages/day • ${summary.pct}%`;
+      const remBadge = curPlan.reminderEnabled
+        ? isAr
+          ? `تذكير يومي الساعة ${formatKhatmahTime12(curPlan.reminderTime, true)}`
+          : `Daily reminder at ${formatKhatmahTime12(curPlan.reminderTime, false)}`
+        : isAr
+          ? 'التذكير اليومي متوقف'
+          : 'Daily reminder off';
+
+      modal.innerHTML = `
+        <div class="khatmah-modal-backdrop" id="khatmah-modal-backdrop"></div>
+        <div class="khatmah-modal-card" role="dialog" aria-label="${t('khatmah_title')}">
+          <div class="khatmah-modal-handle"></div>
+          <div class="khatmah-modal-head">
+            <div>
+              <div class="khatmah-modal-title">${t('khatmah_title')}</div>
+              <div class="khatmah-modal-sub">${metaLine}</div>
+            </div>
+            <button type="button" class="khatmah-modal-close" id="khatmah-modal-close" aria-label="${t('cancel')}">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+          </div>
+
+          <div class="khatmah-progress-track khatmah-progress-track--lg">
+            <div class="khatmah-progress-fill" style="width: ${summary.pct}%"></div>
+          </div>
+
+          <div class="khatmah-modal-cta-row">
+            <button type="button" class="khatmah-action-primary khatmah-action-full" id="khatmah-modal-read-now" data-khatmah-page="${summary.currentPage}">
+              ${isAr ? `اقرأ ورد اليوم الآن (${rangeStr})` : `Read Today's Wird (${rangeStr})`}
+            </button>
+          </div>
+
+          <div class="khatmah-modal-rem-meta">
+            <span>${remBadge}</span>
+            <button type="button" class="khatmah-link-btn" id="khatmah-switch-edit">${isAr ? 'تعديل الخطة والوقت' : 'Edit Plan & Time'}</button>
+          </div>
+
+          <div class="khatmah-schedule-title">${isAr ? 'جدول الخطة بالأيام' : 'Day-by-Day Schedule'}</div>
+          <div class="khatmah-schedule-list">
+            ${buildKhatmahScheduleRows(curPlan, summary, isAr)}
+          </div>
+        </div>
+      `;
+      // Scroll today's row into center smoothly
+      requestAnimationFrame(() => {
+        modal.querySelector('.khatmah-day-row.is-today')?.scrollIntoView({ block: 'center', behavior: 'instant' });
+      });
+      return;
+    }
+
+    const curDays = curPlan?.totalDays || 30;
+    const curRem = curPlan ? Boolean(curPlan.reminderEnabled) : true;
+    const timeParts = parseTime24ToParts(curPlan?.reminderTime || '21:00');
+
+    modal.innerHTML = `
+      <div class="khatmah-modal-backdrop" id="khatmah-modal-backdrop"></div>
+      <div class="khatmah-modal-card" role="dialog" aria-label="${t('khatmah_title')}">
+        <div class="khatmah-modal-handle"></div>
+        <div class="khatmah-modal-head">
+          <div>
+            <div class="khatmah-modal-title">${t('khatmah_title')}</div>
+            <div class="khatmah-modal-sub" id="khatmah-days-preview">${buildKhatmahDaysPreview(curDays, isAr)}</div>
+          </div>
+          <button type="button" class="khatmah-modal-close" id="khatmah-modal-close" aria-label="${t('cancel')}">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+
+        <div class="khatmah-field-block">
+          <div class="khatmah-field-label">${isAr ? 'مدة الختمة (بالأيام)' : 'Khatmah Duration (Days)'}</div>
+          <div class="khatmah-presets">
+            ${[7, 15, 30, 60]
+              .map(
+                (d) =>
+                  `<button type="button" class="khatmah-preset-btn${curDays === d ? ' is-selected' : ''}" data-khatmah-days="${d}">${formatNum(d)} ${t('khatmah_days')}</button>`
+              )
+              .join('')}
+            <label class="khatmah-days-custom">
+              <input type="number" id="khatmah-custom-days" class="khatmah-days-input" inputmode="numeric" min="1" max="365" value="${curDays}" aria-label="${t('khatmah_days')}" />
+              <span class="khatmah-days-custom__unit">${isAr ? 'يوم' : 'd'}</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="khatmah-field-block khatmah-field-block--last">
+          <div class="khatmah-reminder-row">
+            <span class="khatmah-field-label" style="margin:0">${t('khatmah_reminder')}</span>
+            <div class="khatmah-reminder-inline">
+              <div class="khatmah-inline-time" id="khatmah-ios-timepicker" dir="ltr" style="opacity: ${curRem ? '1' : '0.35'}; pointer-events: ${curRem ? 'auto' : 'none'};">
+                <input type="number" id="khatmah-tp-hour" class="khatmah-inline-num" inputmode="numeric" min="1" max="12" value="${String(timeParts.h12).padStart(2, '0')}" aria-label="${isAr ? 'الساعة' : 'Hour'}" />
+                <span class="khatmah-inline-colon">:</span>
+                <input type="number" id="khatmah-tp-min" class="khatmah-inline-num" inputmode="numeric" min="0" max="59" value="${String(timeParts.minute).padStart(2, '0')}" aria-label="${isAr ? 'الدقيقة' : 'Minute'}" />
+                <button type="button" class="khatmah-inline-ampm" id="khatmah-tp-period" data-period="${timeParts.period}" data-tp-toggle-ampm="1">
+                  ${timeParts.period === 'AM' ? (isAr ? 'ص' : 'AM') : (isAr ? 'م' : 'PM')}
+                </button>
+              </div>
+              <label class="deen-switch" aria-label="${t('khatmah_reminder')}">
+                <input type="checkbox" id="khatmah-rem-check" ${curRem ? 'checked' : ''} />
+                <span class="deen-switch__slider"></span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="khatmah-editor-actions khatmah-editor-actions--modal">
+          <button type="button" id="khatmah-save-btn" class="khatmah-action-primary khatmah-action-full">
+            ${isAr ? 'حفظ وعرض الخطة' : 'Save & View Plan'}
+          </button>
+          ${curPlan ? `<button type="button" id="khatmah-clear-btn" class="khatmah-action-subtle">${t('khatmah_reset')}</button>` : ''}
+        </div>
+      </div>
+    `;
+  };
+
+  renderModalContent();
+  document.body.appendChild(modal);
+  document.body.classList.add('modal-open');
+
+  modal.addEventListener('focus', (e) => {
+    const id = e.target.id;
+    if (id === 'khatmah-tp-hour' || id === 'khatmah-tp-min' || id === 'khatmah-custom-days') {
+      // Clear-on-focus with placeholder preview: avoids Android's Cut/Copy/Paste selection bar completely!
+      if (e.target.value) {
+        e.target.dataset.prev = e.target.value;
+        e.target.placeholder = e.target.value;
+        e.target.value = '';
+      }
+    }
+  }, true);
+
+  modal.addEventListener('blur', (e) => {
+    const id = e.target.id;
+    if (id === 'khatmah-tp-hour') {
+      const raw = e.target.value.trim() || e.target.dataset.prev || '09';
+      const v = Math.max(1, Math.min(12, parseInt(raw, 10) || 9));
+      e.target.value = String(v).padStart(2, '0');
+    } else if (id === 'khatmah-tp-min') {
+      const raw = e.target.value.trim() !== '' ? e.target.value.trim() : (e.target.dataset.prev || '00');
+      const parsed = parseInt(raw, 10);
+      const v = Number.isFinite(parsed) ? Math.max(0, Math.min(59, parsed)) : 0;
+      e.target.value = String(v).padStart(2, '0');
+    } else if (id === 'khatmah-custom-days') {
+      const raw = e.target.value.trim() || e.target.dataset.prev || '30';
+      const v = Math.max(1, Math.min(365, parseInt(raw, 10) || 30));
+      e.target.value = String(v);
+      const preview = document.getElementById('khatmah-days-preview');
+      if (preview) preview.textContent = buildKhatmahDaysPreview(v, isAr);
+    }
+  }, true);
+
+  modal.addEventListener('change', (e) => {
+    if (e.target.id === 'khatmah-rem-check') {
+      const tp = document.getElementById('khatmah-ios-timepicker');
+      if (tp) {
+        tp.style.opacity = e.target.checked ? '1' : '0.4';
+        tp.style.pointerEvents = e.target.checked ? 'auto' : 'none';
+      }
+    }
+  });
+
+  modal.addEventListener('input', (e) => {
+    if (e.target.id === 'khatmah-custom-days') {
+      const days = Math.max(1, Math.min(365, parseInt(e.target.value, 10) || 1));
+      const preview = document.getElementById('khatmah-days-preview');
+      if (preview) preview.textContent = buildKhatmahDaysPreview(days, isAr);
+      modal.querySelectorAll('[data-khatmah-days]').forEach((b) => {
+        b.classList.toggle('is-selected', parseInt(b.dataset.khatmahDays, 10) === days);
+      });
+    }
+  });
+
+  modal.addEventListener('click', async (e) => {
+    if (e.target.id === 'khatmah-modal-backdrop' || e.target.closest('#khatmah-modal-close')) {
+      closeKhatmahModal();
+      return;
+    }
+
+    if (e.target.closest('#khatmah-switch-edit')) {
+      mode = 'edit';
+      renderModalContent();
+      return;
+    }
+
+    const readNowBtn = e.target.closest('#khatmah-modal-read-now, [data-khatmah-day-page]');
+    if (readNowBtn) {
+      const pg = parseInt(readNowBtn.dataset.khatmahPage || readNowBtn.dataset.khatmahDayPage, 10) || 1;
+      closeKhatmahModal();
+      const loc = await resolvePageToSurahAyah(pg);
+      window.location.hash = `#/quran/${loc.surah}/${loc.ayah}`;
+      return;
+    }
+
+    const presetBtn = e.target.closest('[data-khatmah-days]');
+    if (presetBtn) {
+      const days = parseInt(presetBtn.dataset.khatmahDays, 10) || 30;
+      const input = document.getElementById('khatmah-custom-days');
+      if (input) input.value = String(days);
+      const preview = document.getElementById('khatmah-days-preview');
+      if (preview) preview.textContent = buildKhatmahDaysPreview(days, isAr);
+      modal.querySelectorAll('[data-khatmah-days]').forEach((b) => {
+        b.classList.toggle('is-selected', b === presetBtn);
+      });
+      return;
+    }
+
+    const hStep = e.target.closest('[data-tp-hour]');
+    if (hStep) {
+      const hEl = document.getElementById('khatmah-tp-hour');
+      if (hEl) {
+        const cur = parseInt(hEl.value || hEl.dataset.prev, 10) || 9;
+        const delta = parseInt(hStep.dataset.tpHour, 10) || 1;
+        let next = cur + delta;
+        if (next > 12) next = 1;
+        if (next < 1) next = 12;
+        const formatted = String(next).padStart(2, '0');
+        hEl.value = formatted;
+        hEl.dataset.prev = formatted;
+      }
+      return;
+    }
+
+    const mStep = e.target.closest('[data-tp-min]');
+    if (mStep) {
+      const mEl = document.getElementById('khatmah-tp-min');
+      if (mEl) {
+        const raw = mEl.value !== '' ? mEl.value : mEl.dataset.prev;
+        const cur = parseInt(raw, 10);
+        const base = Number.isFinite(cur) ? cur : 0;
+        const delta = parseInt(mStep.dataset.tpMin, 10) || 1;
+        const next = ((base + delta) % 60 + 60) % 60;
+        const formatted = String(next).padStart(2, '0');
+        mEl.value = formatted;
+        mEl.dataset.prev = formatted;
+      }
+      return;
+    }
+
+    const ampmToggle = e.target.closest('[data-tp-toggle-ampm]');
+    if (ampmToggle) {
+      const next = ampmToggle.dataset.period === 'AM' ? 'PM' : 'AM';
+      ampmToggle.dataset.period = next;
+      ampmToggle.textContent = next === 'AM' ? (isAr ? 'ص' : 'AM') : (isAr ? 'م' : 'PM');
+      return;
+    }
+
+    const ampmBtn = e.target.closest('[data-tp-ampm]');
+    if (ampmBtn) {
+      const wrap = document.getElementById('khatmah-tp-period');
+      if (wrap) {
+        wrap.dataset.period = ampmBtn.dataset.tpAmpm;
+        wrap.querySelectorAll('[data-tp-ampm]').forEach((b) => {
+          b.classList.toggle('is-selected', b === ampmBtn);
+        });
+      }
+      return;
+    }
+
+    if (e.target.closest('#khatmah-save-btn')) {
+      const daysEl = document.getElementById('khatmah-custom-days');
+      const hEl = document.getElementById('khatmah-tp-hour');
+      const mEl = document.getElementById('khatmah-tp-min');
+      const daysVal = Math.max(1, Math.min(365, parseInt(daysEl?.value || daysEl?.dataset?.prev, 10) || 30));
+      const remEnabled = Boolean(document.getElementById('khatmah-rem-check')?.checked);
+      const h12Val = parseInt(hEl?.value || hEl?.dataset?.prev, 10) || 9;
+      const rawMin = mEl?.value !== '' ? mEl?.value : mEl?.dataset?.prev;
+      const minVal = parseInt(rawMin, 10);
+      const safeMin = Number.isFinite(minVal) ? Math.max(0, Math.min(59, minVal)) : 0;
+      const periodVal = document.getElementById('khatmah-tp-period')?.dataset?.period || 'PM';
+      const remTime = partsToTime24(h12Val, safeMin, periodVal);
+      const existing = getKhatmahPlan();
+      const lastReadPage = getLastRead()?.pageNumber || 1;
+      saveKhatmahPlan({
+        totalDays: daysVal,
+        currentPage: existing ? existing.currentPage : lastReadPage,
+        reminderEnabled: remEnabled,
+        reminderTime: remTime,
+        keepStart: Boolean(existing),
+      });
+      const slot = document.getElementById('quran-khatmah-slot');
+      if (slot) slot.innerHTML = buildKhatmahMarkup(isAr);
+      syncPrayerNotificationsIfEnabled().catch(() => {});
+      mode = 'plan';
+      renderModalContent();
+      showToast(isAr ? 'تم حفظ خطة الختمة بنجاح' : 'Khatmah plan saved', 'success', 1800);
+      return;
+    }
+
+    if (e.target.closest('#khatmah-clear-btn')) {
+      clearKhatmahPlan();
+      const slot = document.getElementById('quran-khatmah-slot');
+      if (slot) slot.innerHTML = buildKhatmahMarkup(isAr);
+      syncPrayerNotificationsIfEnabled().catch(() => {});
+      closeKhatmahModal();
+      showToast(isAr ? 'تم إلغاء الخطة' : 'Khatmah plan cleared', 'info', 1600);
+    }
+  });
+}
+
+function buildLastReadBannerMarkup() {
+  const lastRead = getLastRead();
+  const bookmarkSvg = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>`;
+  if (!lastRead) {
+    return `<span class="quran-icon-btn quran-top-btn is-disabled" aria-label="${escapeHtml(t('quran_continue'))}" title="${escapeHtml(t('quran_continue'))}" aria-disabled="true">${bookmarkSvg}</span>`;
+  }
+  const safeLastSurah = parseInt(lastRead?.surahNumber, 10) || 1;
+  const safeLastAyah = parseInt(lastRead?.ayahNumber, 10) || 0;
+  const label = `${t('quran_continue')}: ${lastRead.surahName}${safeLastAyah ? ` • ${t('quran_ayah_single')} ${formatNum(safeLastAyah)}` : ''}`;
+  return `<a href="#/quran/${safeLastSurah}${safeLastAyah ? `/${safeLastAyah}` : ''}" class="quran-icon-btn quran-top-btn is-active" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">
+      ${bookmarkSvg}
+      <span class="quran-icon-btn__dot" aria-hidden="true"></span>
+    </a>`;
+}
 
 function renderOfflineBarMarkup() {
   if (isFullQuranDownloaded()) {
@@ -32,18 +594,53 @@ function renderOfflineBarMarkup() {
   `;
 }
 
-export async function render(container) {
+export function render(container) {
   cleanup();
   isMounted = true;
 
+  const isAr = getLang() === 'ar';
+  const bookmarksCount = getBookmarks().length;
+  allSurahs = getSurahListSync();
+  const initialListHtml =
+    activeTab === 'juz'
+      ? getFullJuzHtml()
+      : activeTab === 'bookmarks'
+        ? buildBookmarksHtml(getBookmarks())
+        : getFullSurahsHtml();
+  const lastReadBanner = buildLastReadBannerMarkup(isAr);
+
+  const bookmarksTabLabel =
+    bookmarksCount > 0
+      ? `${t('quran_bookmarks_short')} (${formatNum(bookmarksCount)})`
+      : t('quran_bookmarks_short');
+
+  const activeIdx = activeTab === 'juz' ? 1 : activeTab === 'bookmarks' ? 2 : 0;
+
   container.innerHTML = `
     <div class="page page--quran-list fade-in">
-      <div class="page-header page-header--spread">
-        <h2 class="page-title">${t('quran_title')}</h2>
-        ${renderOfflineBarMarkup()}
+      <div id="quran-kahf-slot">${buildFridayKahfMarkup(isAr)}</div>
+      <div class="quran-quick-actions">
+        <div id="quran-continue-slot" class="quran-quick-actions__slot">${lastReadBanner}</div>
+        <div id="quran-khatmah-slot" class="quran-quick-actions__slot">${buildKhatmahMarkup(isAr)}</div>
+        <div class="quran-quick-actions__slot">
+          <button
+            type="button"
+            id="quran-search-toggle"
+            class="quran-icon-btn quran-top-btn"
+            aria-label="${escapeHtml(t('quran_search'))}"
+            title="${escapeHtml(t('quran_search'))}"
+            aria-expanded="false"
+            aria-controls="quran-search-box"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7.5"/>
+              <path d="M20 20l-3.5-3.5"/>
+            </svg>
+          </button>
+        </div>
       </div>
 
-      <div class="search-box">
+      <div class="search-box quran-search-box" id="quran-search-box">
         <input
           type="search"
           id="surah-search"
@@ -51,20 +648,55 @@ export async function render(container) {
           placeholder="${t('quran_search')}"
           autocomplete="off"
         />
+        <button type="button" id="surah-search-clear" class="search-clear-btn" aria-label="${t('cancel')}">×</button>
       </div>
 
-      <div class="surah-list" id="surah-list">
-        <div class="shimmer-loading">
-          <div class="shimmer-card"></div>
-          <div class="shimmer-card"></div>
-          <div class="shimmer-card"></div>
-          <div class="shimmer-card"></div>
-          <div class="shimmer-card"></div>
-          <div class="shimmer-card"></div>
-        </div>
+      <div class="quran-list-tabs quran-list-tabs--3" role="tablist" style="--tab-idx: ${activeIdx}">
+        <button type="button" class="quran-list-tab ${activeTab === 'surahs' ? 'active' : ''}" data-qtab="surahs" role="tab">
+          ${isAr ? `السور (${formatNum(114)})` : 'Surahs (114)'}
+        </button>
+        <button type="button" class="quran-list-tab ${activeTab === 'juz' ? 'active' : ''}" data-qtab="juz" role="tab">
+          ${isAr ? `الأجزاء (${formatNum(30)})` : 'Juz (30)'}
+        </button>
+        <button type="button" id="quran-tab-bookmarks" class="quran-list-tab ${activeTab === 'bookmarks' ? 'active' : ''}" data-qtab="bookmarks" role="tab">
+          ${bookmarksTabLabel}
+        </button>
+        <span class="quran-tabs-indicator" aria-hidden="true"></span>
       </div>
+
+      <div class="surah-list" id="surah-list">${initialListHtml}</div>
+      <div class="ayah-search-results" id="ayah-search-results"></div>
     </div>
   `;
+
+  const bindKhatmahEvents = () => {
+    const slot = document.getElementById('quran-khatmah-slot');
+    if (!slot) return;
+    slot.addEventListener('click', async (e) => {
+      const quickRead = e.target.closest('#khatmah-quick-read');
+      if (quickRead) {
+        const pg = parseInt(quickRead.dataset.khatmahPage, 10) || 1;
+        const loc = await resolvePageToSurahAyah(pg);
+        window.location.hash = `#/quran/${loc.surah}/${loc.ayah}`;
+        return;
+      }
+
+      if (e.target.closest('#khatmah-open-modal')) {
+        openKhatmahModal(false);
+      }
+    });
+  };
+  bindKhatmahEvents();
+
+  container.addEventListener(
+    'pointerdown',
+    (e) => {
+      const link = e.target.closest('a[href^="#/quran/"]');
+      if (link) prefetchQuranHash(link.getAttribute('href'));
+    },
+    { passive: true }
+  );
+  warmLikelyQuranPages();
 
   const triggerOfflineDownload = async (silent = false) => {
     const btn = document.getElementById('btn-download-quran');
@@ -102,55 +734,429 @@ export async function render(container) {
         triggerOfflineDownload(true);
       }
     }, 2200);
+  } else {
+    autoWarmTimer = setTimeout(() => {
+      if (isMounted) warmAyahSearchIndex();
+    }, 900);
   }
 
-  try {
-    allSurahs = await getSurahList();
-    if (!isMounted) return;
-
-    renderSurahList(allSurahs);
-
-    const searchInput = document.getElementById('surah-search');
-    searchInput?.addEventListener('input', (e) => {
-      const query = e.target.value;
-      if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
-      searchDebounceTimer = setTimeout(() => {
-        if (!isMounted) return;
-        const filtered = searchSurahs(allSurahs, query);
-        renderSurahList(filtered, false);
-      }, 120);
-    });
-  } catch {
-    if (!isMounted) return;
+  const renderAyahSearchSection = async (query) => {
+    const box = document.getElementById('ayah-search-results');
     const list = document.getElementById('surah-list');
-    if (list) {
-      list.innerHTML = `
-        <div class="error-state">
-          <p>${t('error')}</p>
-          <button id="quran-retry-btn" class="btn btn--primary">${t('retry')}</button>
-        </div>
-      `;
-      document.getElementById('quran-retry-btn')?.addEventListener('click', () => render(container));
+    if (!box) return;
+    const trimmed = (query || '').trim();
+    const mySeq = ++ayahSearchSeq;
+
+    if (trimmed.length < 2 || /^\d+$/.test(trimmed)) {
+      box.innerHTML = '';
+      return;
     }
-  }
+
+    // Show subtle loading text only if index needs a moment (e.g. first-time offline warm-up)
+    const hintTimer = setTimeout(() => {
+      if (isMounted && mySeq === ayahSearchSeq) {
+        box.innerHTML = `<p class="empty-state">${t('quran_searching_ayahs')}</p>`;
+      }
+    }, 180);
+
+    const matches = await searchAyahs(trimmed, 30);
+    clearTimeout(hintTimer);
+    if (!isMounted || mySeq !== ayahSearchSeq) return;
+
+    if (!matches || matches.length === 0) {
+      box.innerHTML = '';
+      // If neither surah/juz/bookmark list nor ayahs matched, show empty state once cleanly
+      if (list && list.children.length === 0) {
+        list.innerHTML = `<p class="empty-state">${t('quran_no_results')}</p>`;
+      }
+      return;
+    }
+
+    // Hide any "no results" placeholder when Ayah matches exist so results sit right under the search bar!
+    const emptyEl = list?.querySelector('.empty-state');
+    if (emptyEl) emptyEl.remove();
+
+    const isArNow = getLang() === 'ar';
+    box.innerHTML = `
+      <div class="juz-group-header ayah-search-results__head">
+        <span class="juz-group-header__title">${t('quran_ayah_results')}</span>
+        <span class="juz-group-header__hizb">${formatNum(matches.length)}</span>
+      </div>
+      ${matches
+        .map((m) => {
+          const sTitle = isArNow ? m.surahName : m.surahEn;
+          const ref = `${sTitle} • ${t('quran_ayah_single')} ${formatNum(m.ayah)}`;
+          const pg = isArNow ? `ص ${formatNum(m.page)}` : `${t('quran_page')} ${m.page}`;
+          return `
+            <a href="#/quran/${m.surah}/${m.ayah}" class="surah-card ayah-search-card">
+              <div class="surah-card__info">
+                <div class="rub-card__excerpt" dir="rtl">${escapeHtml(m.text)}</div>
+                <div class="surah-card__name-en">${escapeHtml(ref)}</div>
+              </div>
+              <div class="surah-card__meta">
+                <span class="surah-card__ayahs">${pg}</span>
+              </div>
+            </a>
+          `;
+        })
+        .join('')}
+    `;
+  };
+
+  const renderCurrentTab = (query = '') => {
+    const trimmed = (query || '').trim();
+    const willSearchAyahs = trimmed.length >= 2 && !/^\d+$/.test(trimmed);
+    if (activeTab === 'juz') {
+      renderJuzList(query, !willSearchAyahs);
+    } else if (activeTab === 'bookmarks') {
+      renderBookmarksList(query, !willSearchAyahs);
+    } else {
+      const filtered = query ? searchSurahs(allSurahs, query) : allSurahs;
+      renderSurahList(filtered, false, !willSearchAyahs);
+    }
+    renderAyahSearchSection(query);
+  };
+
+  // Delegated bookmark delete inside list
+  const listEl = document.getElementById('surah-list');
+  listEl?.addEventListener('click', (e) => {
+    const delBtn = e.target.closest('.bookmark-card__delete');
+    if (!delBtn) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const surahNum = parseInt(delBtn.dataset.surah, 10);
+    const ayahNum = parseInt(delBtn.dataset.ayah, 10);
+    if (!Number.isFinite(surahNum) || !Number.isFinite(ayahNum)) return;
+    const updated = removeBookmark(surahNum, ayahNum);
+    const tabBtn = document.getElementById('quran-tab-bookmarks');
+    if (tabBtn) {
+      tabBtn.textContent =
+        updated.length > 0
+          ? `${t('quran_bookmarks_short')} (${formatNum(updated.length)})`
+          : t('quran_bookmarks_short');
+    }
+    const q = document.getElementById('surah-search')?.value || '';
+    renderBookmarksList(q);
+    showToast(t('quran_bookmark_removed'), 'info', 1600);
+  });
+
+  const tabsBar = container.querySelector('.quran-list-tabs');
+  container.querySelectorAll('.quran-list-tab').forEach((tabBtn) => {
+    const activateTab = () => {
+      const nextTab = tabBtn.dataset.qtab;
+      if (!nextTab || nextTab === activeTab) return;
+      activeTab = nextTab;
+      const nextIdx = activeTab === 'juz' ? 1 : activeTab === 'bookmarks' ? 2 : 0;
+      if (tabsBar) tabsBar.style.setProperty('--tab-idx', String(nextIdx));
+      container.querySelectorAll('.quran-list-tab').forEach((b) => {
+        b.classList.toggle('active', b.dataset.qtab === activeTab);
+      });
+      const q = document.getElementById('surah-search')?.value || '';
+      renderCurrentTab(q);
+    };
+    tabBtn.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      e.preventDefault();
+      activateTab();
+    });
+    tabBtn.addEventListener('click', activateTab);
+  });
+
+  const searchInput = document.getElementById('surah-search');
+  const searchClearBtn = document.getElementById('surah-search-clear');
+  const searchToggleBtn = document.getElementById('quran-search-toggle');
+  const searchBox = document.getElementById('quran-search-box');
+
+  const syncClearBtn = () => {
+    if (!searchClearBtn || !searchInput) return;
+    searchClearBtn.classList.toggle('is-visible', Boolean(searchInput.value.length));
+  };
+  let prevQueryLen = 0;
+  let emptyRestoreRaf = null;
+
+  searchToggleBtn?.addEventListener('click', () => {
+    if (!searchBox || !searchToggleBtn) return;
+    const willOpen = !searchBox.classList.contains('is-open');
+    searchBox.classList.toggle('is-open', willOpen);
+    searchToggleBtn.classList.toggle('is-active', willOpen);
+    searchToggleBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    if (willOpen) {
+      requestAnimationFrame(() => searchInput?.focus());
+    } else if (searchInput) {
+      if (searchDebounceTimer) {
+        clearTimeout(searchDebounceTimer);
+        searchDebounceTimer = null;
+      }
+      if (searchInput.value) {
+        searchInput.value = '';
+        prevQueryLen = 0;
+        syncClearBtn();
+        const box = document.getElementById('ayah-search-results');
+        if (box) box.innerHTML = '';
+        renderCurrentTab('');
+      }
+      searchInput.blur();
+    }
+  });
+  searchClearBtn?.addEventListener('click', () => {
+    if (!searchInput) return;
+    if (searchDebounceTimer) {
+      clearTimeout(searchDebounceTimer);
+      searchDebounceTimer = null;
+    }
+    searchInput.value = '';
+    prevQueryLen = 0;
+    syncClearBtn();
+    const box = document.getElementById('ayah-search-results');
+    if (box) box.innerHTML = '';
+    renderCurrentTab('');
+    searchInput.focus();
+  });
+  searchInput?.addEventListener('input', (e) => {
+    const query = e.target.value;
+    const isDeleting = query.length < prevQueryLen;
+    prevQueryLen = query.length;
+    syncClearBtn();
+
+    if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+    if (emptyRestoreRaf) {
+      cancelAnimationFrame(emptyRestoreRaf);
+      emptyRestoreRaf = null;
+    }
+
+    // Invalidate any in-flight async ayah search immediately so old results never overwrite
+    ayahSearchSeq++;
+
+    if (!query.trim()) {
+      const box = document.getElementById('ayah-search-results');
+      if (box && box.innerHTML) box.innerHTML = '';
+      // Defer restoring 114 surah cards by one frame so final backspace paints at 120fps
+      emptyRestoreRaf = requestAnimationFrame(() => {
+        emptyRestoreRaf = null;
+        if (!isMounted || (searchInput && searchInput.value.trim())) return;
+        renderCurrentTab('');
+      });
+      return;
+    }
+
+    // While deleting rapidly, wait 210ms so held Backspace NEVER triggers heavy work mid-delete!
+    // While typing forward, 140ms feels instant without wasting work between rapid letters.
+    const delay = isDeleting ? 210 : 140;
+    searchDebounceTimer = setTimeout(() => {
+      if (!isMounted) return;
+      renderCurrentTab(query);
+    }, delay);
+  });
 }
 
-function renderSurahList(surahs, animate = true) {
+function getFullSurahsHtml() {
+  const lang = getLang();
+  if (!cachedSurahsHtml.has(lang)) {
+    cachedSurahsHtml.set(lang, allSurahs.map((s) => renderSurahCard(s)).join(''));
+  }
+  return cachedSurahsHtml.get(lang);
+}
+
+function buildJuzQuartersHtml(quarters) {
+  const isAr = getLang() === 'ar';
+  let lastJuz = -1;
+  const parts = [];
+
+  for (const r of quarters) {
+    if (r.juz !== lastJuz) {
+      lastJuz = r.juz;
+      const jInfo = JUZ_LIST[r.juz - 1];
+      const hizbStart = (r.juz - 1) * 2 + 1;
+      const hizbEnd = hizbStart + 1;
+      const juzHeaderTitle = isAr
+        ? `${t('quran_juz')} ${formatNum(r.juz)}${jInfo ? ` — ${jInfo.nameAr}` : ''}`
+        : `${t('quran_juz')} ${r.juz}${jInfo ? ` • ${jInfo.nameAr}` : ''}`;
+      const hizbRange = isAr
+        ? `${t('quran_hizb')} ${formatNum(hizbStart)} – ${formatNum(hizbEnd)}`
+        : `${t('quran_hizb')} ${hizbStart} – ${hizbEnd}`;
+      parts.push(`
+        <div class="juz-group-header">
+          <span class="juz-group-header__title">${juzHeaderTitle}</span>
+          <span class="juz-group-header__hizb">${hizbRange}</span>
+        </div>
+      `);
+    }
+
+    const meta = getSurahMeta(r.surah);
+    const surahName = meta ? (isAr ? meta.name : meta.englishName) : '';
+    const rubLabel = getRubOrdinalLabel(r.rub, isAr);
+    const hizbLabel = `${t('quran_hizb')} ${formatNum(r.hizb)}`;
+    const posLine = `${rubLabel} • ${hizbLabel}`;
+    const refLine = `${surahName} • ${t('quran_ayah_single')} ${formatNum(r.ayah)}`;
+    const pageBadge = isAr ? `ص ${formatNum(r.page)}` : `${t('quran_page')} ${r.page}`;
+
+    parts.push(`
+      <a href="#/quran/${r.surah}/${r.ayah}" class="surah-card juz-card rub-card">
+        <span class="juz-quarter-pie juz-quarter-pie--static" aria-hidden="true">${buildRubPieSvg(r.rub)}</span>
+        <div class="surah-card__info">
+          <div class="surah-card__name-ar rub-card__excerpt">${escapeHtml(r.text)}</div>
+          <div class="rub-card__pos">${posLine}</div>
+          <div class="surah-card__name-en">${refLine}</div>
+        </div>
+        <div class="surah-card__meta">
+          <span class="surah-card__ayahs">${pageBadge}</span>
+        </div>
+      </a>
+    `);
+  }
+
+  return parts.join('');
+}
+
+export function activate() {
+  if (!isMounted) return;
+  const isAr = getLang() === 'ar';
+  const kahfSlot = document.getElementById('quran-kahf-slot');
+  if (kahfSlot) kahfSlot.innerHTML = buildFridayKahfMarkup(isAr);
+  const slot = document.getElementById('quran-continue-slot');
+  if (slot) {
+    slot.innerHTML = buildLastReadBannerMarkup(isAr);
+  }
+  const khatmahSlot = document.getElementById('quran-khatmah-slot');
+  if (khatmahSlot) {
+    khatmahSlot.innerHTML = buildKhatmahMarkup(isAr);
+  }
+  const bookmarksCount = getBookmarks().length;
+  const tabBtn = document.getElementById('quran-tab-bookmarks');
+  if (tabBtn) {
+    tabBtn.textContent =
+      bookmarksCount > 0
+        ? `${t('quran_bookmarks_short')} (${formatNum(bookmarksCount)})`
+        : t('quran_bookmarks_short');
+  }
+  if (activeTab === 'bookmarks') {
+    const q = document.getElementById('surah-search')?.value || '';
+    renderBookmarksList(q);
+  }
+  warmLikelyQuranPages();
+}
+
+function getFullJuzHtml() {
+  const lang = getLang();
+  if (!cachedJuzHtml.has(lang)) {
+    cachedJuzHtml.set(lang, buildJuzQuartersHtml(HIZB_QUARTERS));
+  }
+  return cachedJuzHtml.get(lang);
+}
+
+function renderSurahList(surahs, animate = true, showEmpty = true) {
   const list = document.getElementById('surah-list');
   if (!list) return;
 
   if (surahs.length === 0) {
     list.classList.remove('stagger-in');
-    list.innerHTML = `<p class="empty-state">${t('quran_no_results')}</p>`;
+    list.innerHTML = showEmpty ? `<p class="empty-state">${t('quran_no_results')}</p>` : '';
     return;
   }
 
-  list.innerHTML = surahs.map((s) => renderSurahCard(s)).join('');
-  list.classList.toggle('stagger-in', animate);
+  list.innerHTML = surahs === allSurahs ? getFullSurahsHtml() : surahs.map((s) => renderSurahCard(s)).join('');
+  list.classList.remove('stagger-in');
+}
+
+function renderJuzList(query = '', showEmpty = true) {
+  const list = document.getElementById('surah-list');
+  if (!list) return;
+
+  const trimmed = (query || '').trim();
+  if (!trimmed) {
+    list.innerHTML = getFullJuzHtml();
+    return;
+  }
+
+  const qNorm = normalizeArabicWords(trimmed);
+  const qLower = trimmed.toLowerCase();
+
+  const items = HIZB_QUARTERS.filter((r) => {
+    const meta = getSurahMeta(r.surah);
+    const jInfo = JUZ_LIST[r.juz - 1];
+    if (String(r.juz) === trimmed || String(r.hizb) === trimmed || String(r.page) === trimmed) return true;
+    if (qNorm && normalizeArabicWords(r.text).includes(qNorm)) return true;
+    if (jInfo && qNorm && normalizeArabicWords(jInfo.nameAr).includes(qNorm)) return true;
+    if (meta && qNorm && normalizeArabicWords(meta.name).includes(qNorm)) return true;
+    if (meta && meta.englishName?.toLowerCase().includes(qLower)) return true;
+    return false;
+  });
+
+  if (items.length === 0) {
+    list.innerHTML = showEmpty ? `<p class="empty-state">${t('quran_no_results')}</p>` : '';
+    return;
+  }
+
+  list.innerHTML = buildJuzQuartersHtml(items);
+}
+
+function buildBookmarksHtml(items) {
+  if (!items || items.length === 0) {
+    return `
+      <div class="bookmarks-empty-state">
+        <div class="bookmarks-empty-state__icon" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+        </div>
+        <p class="bookmarks-empty-state__title">${t('quran_no_bookmarks')}</p>
+        <p class="bookmarks-empty-state__hint">${t('quran_bookmarks_empty_hint')}</p>
+      </div>
+    `;
+  }
+  const isAr = getLang() === 'ar';
+  return items
+    .map((b) => {
+      const meta = getSurahMeta(b.surahNumber);
+      const surahLabel = meta ? (isAr ? meta.name : meta.englishName) : b.surahName || '';
+      const subParts = [`${t('quran_ayah_single')} ${formatNum(b.ayahNumber)}`];
+      if (b.pageNumber) {
+        subParts.push(isAr ? `ص ${formatNum(b.pageNumber)}` : `P. ${b.pageNumber}`);
+      }
+      return `
+        <div class="surah-card bookmark-card">
+          <a href="#/quran/${b.surahNumber}/${b.ayahNumber}" class="bookmark-card__link">
+            <div class="surah-card__info">
+              <div class="surah-card__name-ar">${escapeHtml(surahLabel)}</div>
+              <div class="surah-card__name-en">${subParts.join(' • ')}</div>
+            </div>
+          </a>
+          <button type="button" class="bookmark-card__delete deen-close-btn" data-surah="${b.surahNumber}" data-ayah="${b.ayahNumber}" aria-label="${t('quran_remove_bookmark')}" title="${t('quran_remove_bookmark')}">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function renderBookmarksList(query = '', showEmpty = true) {
+  const list = document.getElementById('surah-list');
+  if (!list) return;
+  const all = getBookmarks();
+  const trimmed = (query || '').trim();
+  if (!trimmed) {
+    list.innerHTML = buildBookmarksHtml(all);
+    return;
+  }
+  const qNorm = normalizeArabicWords(trimmed);
+  const qLower = trimmed.toLowerCase();
+  const filtered = all.filter((b) => {
+    const meta = getSurahMeta(b.surahNumber);
+    if (String(b.ayahNumber) === trimmed || String(b.pageNumber || '') === trimmed) return true;
+    if (qNorm && normalizeArabicWords(b.surahName || '').includes(qNorm)) return true;
+    if (qNorm && normalizeArabicWords(b.ayahText || '').includes(qNorm)) return true;
+    if (meta && meta.englishName?.toLowerCase().includes(qLower)) return true;
+    return false;
+  });
+  if (filtered.length === 0) {
+    list.innerHTML = showEmpty ? `<p class="empty-state">${t('quran_no_results')}</p>` : '';
+    return;
+  }
+  list.innerHTML = buildBookmarksHtml(filtered);
 }
 
 export function cleanup() {
   isMounted = false;
+  closeKhatmahModal();
   if (searchDebounceTimer) {
     clearTimeout(searchDebounceTimer);
     searchDebounceTimer = null;
@@ -158,5 +1164,9 @@ export function cleanup() {
   if (autoWarmTimer) {
     clearTimeout(autoWarmTimer);
     autoWarmTimer = null;
+  }
+  if (pageWarmTimer) {
+    clearTimeout(pageWarmTimer);
+    pageWarmTimer = null;
   }
 }

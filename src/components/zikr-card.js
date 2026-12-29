@@ -18,10 +18,11 @@ function computeStrokeOffset(current, maxCount) {
   return (RING_CIRCUMFERENCE * (1 - ratio)).toFixed(2);
 }
 
-export function renderZikrCard(zikr, index, savedCurrent = 0) {
+export function renderZikrCard(zikr, index, savedCurrent = 0, progressKey = null) {
   const current = Math.min(zikr.count, Math.max(0, savedCurrent || 0));
   const completed = current >= zikr.count;
   const dashOffset = computeStrokeOffset(current, zikr.count);
+  const pKey = progressKey != null ? String(progressKey) : String(index);
 
   const dhikrBody = zikr.isEn
     ? `<div class="zikr-card__text zikr-card__text--ar" dir="rtl">${zikr.textAr}</div>
@@ -29,7 +30,7 @@ export function renderZikrCard(zikr, index, savedCurrent = 0) {
     : `<div class="zikr-card__text" dir="rtl">${zikr.text}</div>`;
 
   return `
-    <div class="zikr-card ${completed ? 'zikr-card--completed' : ''}" id="zikr-${index}" data-index="${index}" data-count="${zikr.count}" data-current="${current}">
+    <div class="zikr-card ${completed ? 'zikr-card--completed' : ''}" id="zikr-${index}" data-index="${index}" data-progress-key="${pKey}" data-count="${zikr.count}" data-current="${current}">
       ${dhikrBody}
       <div class="zikr-card__counter">
         <button class="zikr-card__tap" id="zikr-tap-${index}" aria-label="${t('azkar_count')}">
@@ -62,7 +63,7 @@ export function renderZikrCard(zikr, index, savedCurrent = 0) {
  * Single delegated event handler on .zikr-list with daily localStorage persistence,
  * live SVG circular progress ring updates, and smooth auto-advance to next incomplete Zikr.
  */
-export function initZikrCounters(categoryId) {
+export function initZikrCounters(categoryId, onProgressChanged = null) {
   const list = document.querySelector('.zikr-list');
   if (!list) return;
 
@@ -75,6 +76,7 @@ export function initZikrCounters(categoryId) {
       const idx = resetBtn.dataset.reset;
       const card = document.getElementById(`zikr-${idx}`);
       if (!card) return;
+      const pKey = card.dataset.progressKey || idx;
       const maxCount = parseInt(card.dataset.count, 10) || 1;
       card.dataset.current = '0';
       card.classList.remove('zikr-card--completed');
@@ -82,8 +84,9 @@ export function initZikrCounters(categoryId) {
       if (curEl) curEl.textContent = formatNum(0);
       const ringEl = document.getElementById(`zikr-ring-${idx}`);
       if (ringEl) ringEl.setAttribute('stroke-dashoffset', computeStrokeOffset(0, maxCount));
-      progress[idx] = 0;
+      progress[pKey] = 0;
       saveAzkarProgress(categoryId, progress);
+      if (onProgressChanged) onProgressChanged();
       return;
     }
 
@@ -92,6 +95,7 @@ export function initZikrCounters(categoryId) {
     if (!card) return;
 
     const index = card.dataset.index;
+    const pKey = card.dataset.progressKey || index;
     const maxCount = parseInt(card.dataset.count, 10);
     let current = parseInt(card.dataset.current, 10) || 0;
 
@@ -103,7 +107,7 @@ export function initZikrCounters(categoryId) {
       const ringEl = document.getElementById(`zikr-ring-${index}`);
       if (ringEl) ringEl.setAttribute('stroke-dashoffset', computeStrokeOffset(current, maxCount));
 
-      progress[index] = current;
+      progress[pKey] = current;
       saveAzkarProgress(categoryId, progress);
 
       if (navigator.vibrate) {
@@ -113,13 +117,15 @@ export function initZikrCounters(categoryId) {
       const visualBtn = document.getElementById(`zikr-tap-${index}`);
       if (visualBtn) {
         visualBtn.classList.remove('pulse');
-        void visualBtn.offsetWidth;
-        visualBtn.classList.add('pulse');
-        setTimeout(() => visualBtn.classList.remove('pulse'), 220);
+        requestAnimationFrame(() => {
+          visualBtn.classList.add('pulse');
+          setTimeout(() => visualBtn.classList.remove('pulse'), 140);
+        });
       }
 
       if (current >= maxCount) {
         card.classList.add('zikr-card--completed');
+        if (onProgressChanged) onProgressChanged();
         const allCards = Array.from(list.querySelectorAll('.zikr-card'));
         const curPos = allCards.indexOf(card);
         const nextIncomplete =

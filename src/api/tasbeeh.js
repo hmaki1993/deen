@@ -39,6 +39,9 @@ function loadWebRaw() {
         customDhikrs: Array.isArray(parsed.customDhikrs) ? parsed.customDhikrs : [],
         history: parsed.history && typeof parsed.history === 'object' ? parsed.history : {},
         labelsArchive: parsed.labelsArchive && typeof parsed.labelsArchive === 'object' ? parsed.labelsArchive : {},
+        overlayStyle: parsed.overlayStyle || 'edge_notch',
+        overlayOpacity: typeof parsed.overlayOpacity === 'number' ? parsed.overlayOpacity : 1,
+        overlayColor: parsed.overlayColor || '#000000',
       };
     }
   } catch {
@@ -50,6 +53,9 @@ function loadWebRaw() {
     customDhikrs: [],
     history: {},
     labelsArchive: {},
+    overlayStyle: 'edge_notch',
+    overlayOpacity: 1,
+    overlayColor: '#000000',
   };
 }
 
@@ -87,6 +93,9 @@ function buildWebState() {
     overlayGranted: false,
     accessibilityGranted: false,
     notificationsGranted: false,
+    overlayStyle: raw.overlayStyle || 'edge_notch',
+    overlayOpacity: typeof raw.overlayOpacity === 'number' ? raw.overlayOpacity : 1,
+    overlayColor: raw.overlayColor || '#000000',
   };
 }
 
@@ -233,6 +242,23 @@ export async function requestPinTasbeehWidget() {
     return Capacitor.Plugins.Tasbeeh.requestPinWidget();
   }
   return { supported: false };
+}
+
+export async function setTasbeehOverlayAppearance({ style, opacity, color } = {}) {
+  const payload = {};
+  if (style !== undefined) payload.style = style;
+  if (opacity !== undefined) payload.opacity = Number(opacity);
+  if (color !== undefined) payload.color = color;
+
+  if (isNativeTasbeehAvailable()) {
+    return Capacitor.Plugins.Tasbeeh.setOverlayAppearance(payload);
+  }
+  const raw = loadWebRaw();
+  if (payload.style !== undefined) raw.overlayStyle = payload.style;
+  if (payload.opacity !== undefined) raw.overlayOpacity = Math.max(0.25, Math.min(1, payload.opacity));
+  if (payload.color !== undefined) raw.overlayColor = payload.color;
+  saveWebRaw(raw);
+  return buildWebState();
 }
 
 export async function subscribeTasbeehChanges(callback) {

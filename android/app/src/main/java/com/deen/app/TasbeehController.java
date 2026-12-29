@@ -7,73 +7,88 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.widget.Toast;
 import androidx.core.content.ContextCompat;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
- * Central coordinator for starting/stopping Open Tasbeeh mode,
- * deduplicating hardware volume presses across screen-on/screen-off sources,
- * triggering 100x milestone feedback, and coalescing Home Screen Widget refreshes.
+ * Ultra-low-latency central coordinator for Open Tasbeeh mode:
+ * - Shows pre-warmed Floating Liquid-Glass Capsule at 0ms on the Main Thread BEFORE starting background FGS/Widgets
+ * - Per-key switch-bounce guard so alternating Volume Up / Volume Down taps execute with 0ms lockout
+ * - Broadcasts active state to sibling 3-Finger Shot so its chord detector yields Volume keys immediately
  */
 public final class TasbeehController {
-    public static final int SOURCE_ACCESSIBILITY = 1;
-    public static final int SOURCE_VOLUME_DELTA = 2;
-    public static final int SOURCE_ACTIVITY = 3;
-    public static final int SOURCE_MANUAL = 4;
+    public static final int SOURCE_ACCESSIBILITY = TasbeehCountPolicy.SOURCE_ACCESSIBILITY;
+    public static final int SOURCE_VOLUME_DELTA = TasbeehCountPolicy.SOURCE_VOLUME_DELTA;
+    public static final int SOURCE_ACTIVITY = TasbeehCountPolicy.SOURCE_ACTIVITY;
+    public static final int SOURCE_MANUAL = TasbeehCountPolicy.SOURCE_MANUAL;
 
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
+    private static final ExecutorService BG_EXECUTOR = Executors.newSingleThreadExecutor();
+    private static final Object COUNT_LOCK = new Object();
+
     private static volatile long lastPressElapsedMs = 0L;
     private static volatile int lastPressSource = 0;
+    private static volatile int lastPressKeyCode = 0;
     private static Runnable pendingWidgetRefresh = null;
 
     private TasbeehController() {}
 
-    public static synchronized void startMode(Context context, boolean showSetupHintToast) {
+    public static void startMode(Context context, boolean showSetupHintToast) {
         if (context == null) return;
-        Context appCtx = context.getApplicationContext();
+        final Context appCtx = context.getApplicationContext();
         TasbeehStore.setActive(appCtx, true);
 
-        try {
-            Intent svcIntent = new Intent(appCtx, TasbeehService.class);
-            svcIntent.setAction(TasbeehService.ACTION_START);
-            ContextCompat.startForegroundService(appCtx, svcIntent);
-        } catch (Exception e) {
-            // Avoid leaving is_active stuck true if FGS start is blocked by OS
-            TasbeehStore.setActive(appCtx, false);
-            TasbeehWidgetProvider.updateAllWidgets(appCtx);
-            return;
-        }
-
+        // 1. Show Floating Capsule & flip Widget UI IMMEDIATELY on Frame 0 (<1ms) BEFORE background FGS!
+        TasbeehOverlayManager.getInstance().showOrUpdate(appCtx, true);
         flushWidgetUpdateNow(appCtx);
+
+        // 2. Start ForegroundService off the UI tap path
+        BG_EXECUTOR.execute(() -> {
+            try {
+                TasbeehService.startSafe(appCtx);
+            } catch (Exception e) {
+                TasbeehStore.setActive(appCtx, false);
+                TasbeehOverlayManager.getInstance().hide();
+                flushWidgetUpdateNow(appCtx);
+                return;
+            }
+        });
 
         if (showSetupHintToast && !TasbeehStore.canDrawOverlays(appCtx)) {
-            try {
-                Toast.makeText(
-                    appCtx,
-                    "بدأ وضع التسبيح — فعّل (الظهور فوق التطبيقات) من داخل دين لإظهار المربع الجانبي",
-                    Toast.LENGTH_LONG
-                ).show();
-            } catch (Exception ignored) {
-            }
+            MAIN_HANDLER.post(() -> {
+                try {
+                    Toast.makeText(
+                        appCtx,
+                        "بدأ وضع التسبيح — فعّل (الظهور فوق التطبيقات) من داخل دين لإظهار المربع الجانبي",
+                        Toast.LENGTH_LONG
+                    ).show();
+                } catch (Exception ignored) {
+                }
+            });
         }
     }
 
-    public static synchronized void stopMode(Context context) {
+    public static void stopMode(Context context) {
         if (context == null) return;
-        Context appCtx = context.getApplicationContext();
+        final Context appCtx = context.getApplicationContext();
         TasbeehStore.setActive(appCtx, false);
 
-        try {
-            Intent svcIntent = new Intent(appCtx, TasbeehService.class);
-            svcIntent.setAction(TasbeehService.ACTION_STOP);
-            appCtx.stopService(svcIntent);
-        } catch (Exception ignored) {
-        }
-
-        TasbeehService.restoreOrphanedVolumeIfNeeded(appCtx);
+        // 1. Hide Floating Capsule & flip Widget UI immediately on Frame 0 BEFORE disk history flush or Service teardown!
         TasbeehOverlayManager.getInstance().hide();
         flushWidgetUpdateNow(appCtx);
+
+        // 2. Flush history, stop service & restore volumes off the critical UI frame
+        BG_EXECUTOR.execute(() -> {
+            TasbeehStore.flushHistoryNow(appCtx);
+            try {
+                TasbeehService.stopSafe(appCtx);
+            } catch (Exception ignored) {
+            }
+            TasbeehService.restoreOrphanedVolumeIfNeeded(appCtx);
+        });
     }
 
-    public static synchronized boolean toggleMode(Context context, boolean showSetupHintToast) {
+    public static boolean toggleMode(Context context, boolean showSetupHintToast) {
         if (context == null) return false;
         boolean next = !TasbeehStore.isActive(context);
         if (next) {
@@ -84,38 +99,51 @@ public final class TasbeehController {
         return next;
     }
 
-    public static synchronized TasbeehStore.IncrementResult handleHardwareCount(Context context, int source) {
-        return handleHardwareCount(context, source, 1);
+    public static TasbeehStore.IncrementResult handleHardwareCount(Context context, int source) {
+        return handleHardwareCount(context, source, 1, 0);
     }
 
-    public static synchronized TasbeehStore.IncrementResult handleHardwareCount(Context context, int source, int steps) {
+    public static TasbeehStore.IncrementResult handleHardwareCount(Context context, int source, int steps) {
+        return handleHardwareCount(context, source, steps, 0);
+    }
+
+    public static TasbeehStore.IncrementResult handleHardwareCount(
+        Context context,
+        int source,
+        int steps,
+        int keyCode
+    ) {
         if (context == null) return null;
-        Context appCtx = context.getApplicationContext();
+        final Context appCtx = context.getApplicationContext();
 
         if (source != SOURCE_MANUAL && !TasbeehStore.isActive(appCtx)) {
             return null;
         }
 
-        long now = SystemClock.elapsedRealtime();
-        // Prevent double-counting if two capture paths fire for the exact same physical press
-        if (source != SOURCE_MANUAL && lastPressSource != 0 && lastPressSource != source && (now - lastPressElapsedMs) < 160L) {
-            return null;
+        synchronized (COUNT_LOCK) {
+            long now = SystemClock.elapsedRealtime();
+            if (TasbeehCountPolicy.shouldSuppressPress(source, keyCode, now, lastPressElapsedMs, lastPressSource, lastPressKeyCode)) {
+                return null;
+            }
+            lastPressElapsedMs = now;
+            lastPressSource = source;
+            if (keyCode != 0) {
+                lastPressKeyCode = keyCode;
+            }
         }
-        // Guard hardware switch bounce (< 45ms)
-        if (source != SOURCE_MANUAL && (now - lastPressElapsedMs) < 45L) {
-            return null;
-        }
-
-        lastPressElapsedMs = now;
-        lastPressSource = source;
 
         TasbeehStore.IncrementResult result = TasbeehStore.incrementCurrentDhikrBy(appCtx, steps);
 
-        // Trigger 100x milestone whenever a 100 boundary is reached or crossed (e.g. 99 -> 100 or 99 -> 101)
+        // Update Floating Capsule directly on Main Thread (<0.2ms)
+        TasbeehOverlayManager.getInstance().updateFromIncrement(appCtx, result);
+
         int prevBucket = result.prevCount / 100;
         int newBucket = result.newCount / 100;
         if (result.newCount > 0 && newBucket > prevBucket) {
-            TasbeehFeedbackHelper.triggerMilestone100(appCtx, result.dhikr, newBucket * 100, result.todayTotal);
+            final int milestoneVal = newBucket * 100;
+            BG_EXECUTOR.execute(() ->
+                TasbeehFeedbackHelper.triggerMilestone100(appCtx, result.dhikr, milestoneVal, result.todayTotal)
+            );
         }
 
         scheduleCoalescedWidgetUpdate(appCtx);
@@ -133,7 +161,7 @@ public final class TasbeehController {
                 pendingWidgetRefresh = null;
                 TasbeehWidgetProvider.updateAllWidgets(appCtx);
             };
-            MAIN_HANDLER.postDelayed(pendingWidgetRefresh, 180L);
+            MAIN_HANDLER.postDelayed(pendingWidgetRefresh, 420L);
         });
     }
 

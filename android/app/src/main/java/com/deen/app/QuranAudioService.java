@@ -27,6 +27,16 @@ public class QuranAudioService extends Service {
     private static final String CHANNEL_ID = "deen_audio_playback";
     private static final int NOTIF_ID = 78601;
 
+    private static volatile boolean audioPlaybackActive = false;
+
+    public static boolean isPlaybackActive() {
+        return audioPlaybackActive;
+    }
+
+    public static void markPlaybackActive(boolean active) {
+        audioPlaybackActive = active;
+    }
+
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
 
@@ -40,6 +50,7 @@ public class QuranAudioService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+            audioPlaybackActive = false;
             stopForegroundSafely();
             stopSelf();
             return START_NOT_STICKY;
@@ -50,6 +61,8 @@ public class QuranAudioService extends Service {
         if (title == null || title.isEmpty()) title = "دين — القرآن الكريم";
         if (subtitle == null) subtitle = "";
 
+        // Renew WakeLock on every update so long sessions never silently lose lock
+        acquireLocks();
         Notification notification = buildNotification(title, subtitle);
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -57,7 +70,9 @@ public class QuranAudioService extends Service {
             } else {
                 startForeground(NOTIF_ID, notification);
             }
+            audioPlaybackActive = true;
         } catch (Exception ignored) {
+            audioPlaybackActive = false;
             stopSelf();
         }
         return START_NOT_STICKY;
@@ -104,10 +119,12 @@ public class QuranAudioService extends Service {
     private void acquireLocks() {
         try {
             PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-            if (pm != null && wakeLock == null) {
-                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "deen:QuranPlaybackLock");
-                wakeLock.setReferenceCounted(false);
-                // 3-hour safety ceiling so wakeLock can never leak indefinitely
+            if (pm != null) {
+                if (wakeLock == null) {
+                    wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "deen:QuranPlaybackLock");
+                    wakeLock.setReferenceCounted(false);
+                }
+                // 3-hour safety ceiling renewed on each ayah/update so wakeLock can never leak indefinitely
                 wakeLock.acquire(3 * 60 * 60 * 1000L);
             }
         } catch (Exception ignored) {
@@ -116,7 +133,10 @@ public class QuranAudioService extends Service {
         try {
             WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
             if (wm != null && wifiLock == null) {
-                wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "deen:QuranWifiLock");
+                int wifiMode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                    ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                    : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+                wifiLock = wm.createWifiLock(wifiMode, "deen:QuranWifiLock");
                 wifiLock.setReferenceCounted(false);
                 wifiLock.acquire();
             }
@@ -165,6 +185,7 @@ public class QuranAudioService extends Service {
 
     @Override
     public void onDestroy() {
+        audioPlaybackActive = false;
         stopForegroundSafely();
         releaseLocks();
         super.onDestroy();

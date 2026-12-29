@@ -1,255 +1,876 @@
 /**
- * دين — Home Page
- * Dashboard with live prayer countdown (auto-rollover), quick access grid,
- * last-read bookmark, and saved bookmarks list.
+ * دين — Home Page (Full-Screen Luxury Clock + Next Prayer)
+ * - Full-page seamless theme (no separate inner card box)
+ * - Tap the clock to swipe through tall-card themes (including Kraft Paper & Digital Clock)
  */
 
 import { t, getLang } from '../i18n/index.js';
+import { setTheme } from '../components/theme-toggle.js';
 import {
   getPrayerTimes,
   getPrayerTimesByCity,
   getNextPrayer,
   getUserLocation,
   getLastKnownLocation,
+  getInstantCachedPrayerData,
+  getSavedLocationLabel,
 } from '../api/prayer.js';
 import {
   formatCountdown,
+  formatNum,
   pad,
   formatPrayerTimeDisplay,
   getTimeDiff,
-  formatNum,
-  escapeHtml,
 } from '../utils/helpers.js';
-import { getLastRead, getBookmarks, removeBookmark } from '../utils/storage.js';
-import { getTasbeehState, subscribeTasbeehChanges } from '../api/tasbeeh.js';
+import { computeOfflineDateMeta } from '../utils/prayer-calc.js';
+
+const CLOCK_STYLE_KEY = 'deen_home_clock_style';
+
+const CLOCK_STYLES = [
+  { id: 'kohl_gold', nameAr: 'كحل ودهبي', nameEn: 'Kohl Noir' },
+  { id: 'kraft_paper', nameAr: 'ورق كرافت', nameEn: 'Kraft Paper' },
+  { id: 'digital_minimal', nameAr: 'ساعة ديجيتال', nameEn: 'Digital Atelier' },
+  { id: 'roman_atelier', nameAr: 'أرقام رومانية', nameEn: 'Roman Ivory' },
+  { id: 'sunburst_emerald', nameAr: 'برونزي ملكي', nameEn: 'Obsidian Bronze' },
+  { id: 'celestial_rings', nameAr: 'سماوي فلكي', nameEn: 'Celestial Night' },
+];
+
+const ROMAN_NUMERALS = ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
 
 let countdownInterval = null;
+let clockRafId = null;
 let isMounted = false;
+let isTabActive = false;
 let activeTimings = null;
-let unsubscribeTasbeeh = null;
+let currentClockStyle = loadSavedClockStyle();
+let lastPrayerSnapshot = { name: '--', time: '--:--', h: '00', m: '00', s: '00' };
+let locationUpdateHandler = null;
+let clockStyleSyncHandler = null;
+let carouselPrewarmTimer = null;
 
 const PRAYER_KEYS = {
   Fajr: 'prayer_fajr',
+  Sunrise: 'prayer_sunrise',
   Dhuhr: 'prayer_dhuhr',
   Asr: 'prayer_asr',
   Maghrib: 'prayer_maghrib',
   Isha: 'prayer_isha',
 };
 
+function getPrayerDisplayKey(prayerName, isTomorrow = false) {
+  if (prayerName === 'Dhuhr') {
+    const d = new Date();
+    if (isTomorrow) d.setDate(d.getDate() + 1);
+    if (d.getDay() === 5) return 'prayer_jummah';
+  }
+  return PRAYER_KEYS[prayerName] || prayerName;
+}
+
+function loadSavedClockStyle() {
+  try {
+    const saved = localStorage.getItem(CLOCK_STYLE_KEY);
+    if (saved && CLOCK_STYLES.some((s) => s.id === saved)) return saved;
+  } catch {
+    // Ignore storage errors
+  }
+  return 'kohl_gold';
+}
+
+let widgetClockSyncTimer = null;
+function syncClockStyleToNativeWidget(styleId) {
+  if (widgetClockSyncTimer) clearTimeout(widgetClockSyncTimer);
+  // Defer native widget bitmap redraw off the tap/close frame so clock selection is 0ms instant!
+  widgetClockSyncTimer = setTimeout(() => {
+    widgetClockSyncTimer = null;
+    try {
+      window.Capacitor?.Plugins?.Tasbeeh?.setWidgetClockStyle?.({ styleId }).catch?.(() => {});
+    } catch {
+      // Ignore on web
+    }
+  }, 320);
+}
+
+function saveClockStyle(styleId) {
+  currentClockStyle = styleId;
+  try {
+    localStorage.setItem(CLOCK_STYLE_KEY, styleId);
+  } catch {
+    // Ignore storage errors
+  }
+  syncClockStyleToNativeWidget(styleId);
+}
+
+function isLightHomeTheme(styleId) {
+  return styleId === 'roman_atelier' || styleId === 'kraft_paper';
+}
+
+function swapMainClockStyle(styleId) {
+  const pageRoot = document.getElementById('home-page-root');
+  if (pageRoot) {
+    pageRoot.className = `page page--home page--home-minimal home-theme--${styleId}`;
+  }
+  const slot = document.getElementById('home-clock-slot');
+  if (slot) {
+    slot.innerHTML = buildClockSvg(styleId, 'main', null);
+    return;
+  }
+  const stage = document.getElementById('home-clock-stage');
+  if (stage) {
+    stage.innerHTML = buildStageInner(styleId, 'main', null);
+    initClockPickerEvents();
+  }
+}
+
+function applyBodyTheme(styleId) {
+  document.body.setAttribute('data-home-theme', styleId);
+  // Keep global light/dark mode + Android status/nav bar icons 100% synced with the active clock theme!
+  setTheme(isLightHomeTheme(styleId) ? 'light' : 'dark');
+}
+
+function clearBodyTheme() {
+  document.body.removeAttribute('data-home-theme');
+}
+
+function getThemeTokens(styleId) {
+  switch (styleId) {
+    case 'kraft_paper':
+      return {
+        dialCenter: '#D9BE94',
+        dialMid: '#C7A678',
+        dialEdge: '#B08D5E',
+        bezelStart: 'rgba(62, 42, 24, 0.45)',
+        bezelMid: 'rgba(62, 42, 24, 0.14)',
+        bezelEnd: 'rgba(62, 42, 24, 0.42)',
+        rim: 'rgba(48, 32, 18, 0.25)',
+        ring: 'rgba(48, 32, 18, 0.16)',
+        handPrimary: '#24180E',
+        handSecond: '#8B3A14',
+        tickMajor: '#2C1E12',
+        tickMinor: '#4A3522',
+        textSub: '#3A2818',
+      };
+    case 'roman_atelier':
+      return {
+        dialCenter: '#FCF9F2',
+        dialMid: '#F3EDE0',
+        dialEdge: '#E5DCC9',
+        bezelStart: 'rgba(154, 116, 43, 0.55)',
+        bezelMid: 'rgba(154, 116, 43, 0.16)',
+        bezelEnd: 'rgba(154, 116, 43, 0.48)',
+        rim: 'rgba(40, 32, 20, 0.14)',
+        ring: 'rgba(154, 116, 43, 0.18)',
+        handPrimary: '#1D1B17',
+        handSecond: '#9A742B',
+        tickMajor: '#8A6B29',
+        tickMinor: '#5C574E',
+        textSub: '#2A261F',
+      };
+    case 'sunburst_emerald':
+      return {
+        dialCenter: '#2B2016',
+        dialMid: '#1C140E',
+        dialEdge: '#0E0A07',
+        bezelStart: 'rgba(226, 201, 146, 0.60)',
+        bezelMid: 'rgba(200, 170, 110, 0.18)',
+        bezelEnd: 'rgba(226, 201, 146, 0.45)',
+        rim: 'rgba(255, 255, 255, 0.10)',
+        ring: 'rgba(226, 201, 146, 0.16)',
+        handPrimary: '#F3EFE8',
+        handSecond: '#E2C992',
+        tickMajor: '#E2C992',
+        tickMinor: '#A89782',
+        textSub: '#C8AA6E',
+      };
+    case 'celestial_rings':
+      return {
+        dialCenter: '#151B2B',
+        dialMid: '#0D121E',
+        dialEdge: '#070A12',
+        bezelStart: 'rgba(226, 201, 146, 0.50)',
+        bezelMid: 'rgba(140, 165, 220, 0.16)',
+        bezelEnd: 'rgba(226, 201, 146, 0.42)',
+        rim: 'rgba(255, 255, 255, 0.10)',
+        ring: 'rgba(226, 201, 146, 0.16)',
+        handPrimary: '#F0F3FA',
+        handSecond: '#E2C992',
+        tickMajor: '#E2C992',
+        tickMinor: '#8E9BB8',
+        textSub: '#C8AA6E',
+      };
+    case 'digital_minimal':
+    case 'kohl_gold':
+    default:
+      return {
+        dialCenter: '#1C1E24',
+        dialMid: '#13151A',
+        dialEdge: '#0B0C0F',
+        bezelStart: 'rgba(226, 201, 146, 0.58)',
+        bezelMid: 'rgba(200, 170, 110, 0.16)',
+        bezelEnd: 'rgba(226, 201, 146, 0.44)',
+        rim: 'rgba(255, 255, 255, 0.11)',
+        ring: 'rgba(200, 170, 110, 0.14)',
+        handPrimary: '#F3F2EE',
+        handSecond: '#E2C992',
+        tickMajor: '#E2C992',
+        tickMinor: '#98989F',
+        textSub: '#C8AA6E',
+      };
+  }
+}
+
+const CLOCK_DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+const CLOCK_MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+const DIGITAL_ARC_CIRC = 2 * Math.PI * 112;
+
+function formatDigitalClockParts(date) {
+  const h24 = date.getHours();
+  const h12 = h24 % 12 || 12;
+  const m = pad(date.getMinutes());
+  const s = pad(date.getSeconds());
+  const ampm = h24 >= 12 ? 'PM' : 'AM';
+  const dateLine = `${CLOCK_DAYS[date.getDay()]} · ${CLOCK_MONTHS[date.getMonth()]} ${date.getDate()}`;
+  return { hm: `${pad(h12)}:${m}`, sec: s, ampm, dateLine };
+}
+
+function buildTicksForStyle(styleId, tk, isPreview = false) {
+  if (styleId === 'kraft_paper') {
+    const parts = [];
+    const step = isPreview ? 5 : 1;
+    for (let i = 0; i < 60; i += step) {
+      const a = i * 6;
+      const isHour = i % 5 === 0;
+      const isCard = i % 15 === 0;
+      parts.push(
+        `<line x1="130" y1="17" x2="130" y2="${isCard ? 30 : isHour ? 25 : 21}" transform="rotate(${a} 130 130)" stroke="${isCard ? tk.tickMajor : tk.tickMinor}" stroke-width="${isCard ? 2.2 : isHour ? 1.4 : 0.8}" stroke-linecap="round" opacity="${isHour ? 0.9 : 0.42}" />`
+      );
+    }
+    for (let h = 0; h < 12; h++) {
+      const rad = ((h * 30 - 90) * Math.PI) / 180;
+      const x = 130 + 91 * Math.cos(rad);
+      const y = 130 + 91 * Math.sin(rad) + 4.5;
+      parts.push(
+        `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" fill="${tk.tickMajor}" font-family="'Amiri', Georgia, serif" font-size="12.5" font-weight="700" opacity="0.88">${ROMAN_NUMERALS[h]}</text>`
+      );
+    }
+    return parts.join('');
+  }
+
+  if (styleId === 'roman_atelier') {
+    const parts = [];
+    const step = isPreview ? 5 : 1;
+    for (let i = 0; i < 60; i += step) {
+      const a = i * 6;
+      const isHour = i % 5 === 0;
+      parts.push(
+        `<line x1="130" y1="18" x2="130" y2="${isHour ? 24 : 21}" transform="rotate(${a} 130 130)" stroke="${tk.tickMajor}" stroke-width="${isHour ? 1.3 : 0.7}" opacity="${isHour ? 0.85 : 0.35}" />`
+      );
+    }
+    for (let h = 0; h < 12; h++) {
+      const rad = ((h * 30 - 90) * Math.PI) / 180;
+      const x = 130 + 91 * Math.cos(rad);
+      const y = 130 + 91 * Math.sin(rad) + 4.5;
+      parts.push(
+        `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" fill="${tk.handPrimary}" font-family="'Amiri', Georgia, serif" font-size="13" font-weight="700" opacity="0.92">${ROMAN_NUMERALS[h]}</text>`
+      );
+    }
+    return parts.join('');
+  }
+
+  if (styleId === 'celestial_rings') {
+    const parts = [];
+    parts.push(`<circle cx="130" cy="130" r="96" fill="none" stroke="rgba(226, 201, 146, 0.18)" stroke-width="0.7" stroke-dasharray="2 4" />`);
+    parts.push(`<circle cx="130" cy="130" r="64" fill="none" stroke="rgba(226, 201, 146, 0.14)" stroke-width="0.7" />`);
+    for (let h = 0; h < 12; h++) {
+      const rad = ((h * 30 - 90) * Math.PI) / 180;
+      const x = 130 + 104 * Math.cos(rad);
+      const y = 130 + 104 * Math.sin(rad);
+      const isCardinal = h % 3 === 0;
+      parts.push(
+        `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isCardinal ? 2.8 : 1.5}" fill="${tk.tickMajor}" opacity="${isCardinal ? 0.95 : 0.65}" />`
+      );
+    }
+    return parts.join('');
+  }
+
+  // kohl_gold & sunburst_emerald
+  const ticks = [];
+  const step = isPreview ? 5 : 1;
+  for (let i = 0; i < 60; i += step) {
+    const angle = i * 6;
+    const isHour = i % 5 === 0;
+    const isCardinal = i % 15 === 0;
+    if (isCardinal) {
+      ticks.push(
+        `<line x1="130" y1="16" x2="130" y2="30" transform="rotate(${angle} 130 130)" stroke="${tk.tickMajor}" stroke-width="2.2" stroke-linecap="round" />`
+      );
+    } else if (isHour) {
+      ticks.push(
+        `<line x1="130" y1="17" x2="130" y2="27" transform="rotate(${angle} 130 130)" stroke="${tk.tickMajor}" stroke-width="1.4" stroke-linecap="round" opacity="0.82" />`
+      );
+    } else {
+      ticks.push(
+        `<line x1="130" y1="18" x2="130" y2="22" transform="rotate(${angle} 130 130)" stroke="${tk.tickMinor}" stroke-width="0.9" stroke-linecap="round" opacity="0.35" />`
+      );
+    }
+  }
+  return ticks.join('');
+}
+
+function buildClockSvg(styleId, idPrefix, staticAngles) {
+  const tk = getThemeTokens(styleId);
+  const uid = `${idPrefix}-${styleId}`;
+  const isPreview = Boolean(staticAngles);
+
+  if (styleId === 'digital_minimal') {
+    const now = new Date();
+    const d = formatDigitalClockParts(now);
+    const secPct = (now.getSeconds() + now.getMilliseconds() / 1000) / 60;
+    const circ = 2 * Math.PI * 112;
+    const dashOffset = (circ * (1 - secPct)).toFixed(2);
+    const isMain = !staticAngles;
+
+    return `
+      <svg class="luxury-clock-svg" viewBox="0 0 260 260" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="130" cy="130" r="122" fill="${tk.dialMid}" stroke="${tk.rim}" stroke-width="1" />
+        <circle cx="130" cy="130" r="112" fill="none" stroke="rgba(226, 201, 146, 0.14)" stroke-width="2" />
+        <circle ${isMain ? 'id="clock-digital-arc"' : ''} cx="130" cy="130" r="112" fill="none" stroke="#E2C992" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${dashOffset}" transform="rotate(-90 130 130)" />
+
+        <text ${isMain ? 'id="clock-digital-date"' : ''} x="130" y="88" text-anchor="middle" fill="#98989F" font-size="11" font-weight="600" letter-spacing="2">${d.dateLine}</text>
+        <text ${isMain ? 'id="clock-digital-hm"' : ''} x="130" y="144" text-anchor="middle" fill="#F3F2EE" font-size="48" font-weight="700" letter-spacing="1.5" style="font-variant-numeric: tabular-nums;">${d.hm}</text>
+        <text ${isMain ? 'id="clock-digital-sub"' : ''} x="130" y="176" text-anchor="middle" fill="#E2C992" font-size="14" font-weight="700" letter-spacing="2.5">${d.sec} · ${d.ampm}</text>
+      </svg>
+    `;
+  }
+
+  const isCelestial = styleId === 'celestial_rings';
+  const hrRot = staticAngles ? staticAngles.hr : 0;
+  const minRot = staticAngles ? staticAngles.min : 0;
+  const secRot = staticAngles ? staticAngles.sec : 0;
+
+  const hourHandSvg = `<polygon points="127.6,138 128.4,74 130,68 131.6,74 132.4,138" fill="${tk.handPrimary}" />`;
+  const minHandSvg = `<polygon points="128.2,140 128.9,44 130,38 131.1,44 131.8,140" fill="${tk.handPrimary}" />`;
+  const secHandSvg = isCelestial
+    ? `<line x1="130" y1="152" x2="130" y2="33" stroke="${tk.handSecond}" stroke-width="1.35" stroke-linecap="round" />
+       <circle cx="130" cy="48" r="3.2" fill="${tk.handSecond}" />`
+    : `<line x1="130" y1="152" x2="130" y2="33" stroke="${tk.handSecond}" stroke-width="1.35" stroke-linecap="round" />
+       <circle cx="130" cy="146" r="2.2" fill="${tk.handSecond}" />`;
+
+  return `
+    <svg class="luxury-clock-svg" viewBox="0 0 260 260" xmlns="http://www.w3.org/2000/svg">
+      ${isPreview ? '' : `<defs>
+        <radialGradient id="dial-${uid}" cx="50%" cy="38%" r="65%">
+          <stop offset="0%" stop-color="${tk.dialCenter}" />
+          <stop offset="72%" stop-color="${tk.dialMid}" />
+          <stop offset="100%" stop-color="${tk.dialEdge}" />
+        </radialGradient>
+        <linearGradient id="bezel-${uid}" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="${tk.bezelStart}" />
+          <stop offset="50%" stop-color="${tk.bezelMid}" />
+          <stop offset="100%" stop-color="${tk.bezelEnd}" />
+        </linearGradient>
+      </defs>`}
+
+      <circle cx="130" cy="130" r="124" fill="none" stroke="${isPreview ? tk.bezelStart : `url(#bezel-${uid})`}" stroke-width="1.25" />
+      <circle cx="130" cy="130" r="118" fill="${isPreview ? tk.dialMid : `url(#dial-${uid})`}" stroke="${tk.rim}" stroke-width="0.9" />
+      <circle cx="130" cy="130" r="80" fill="none" stroke="${tk.ring}" stroke-width="0.75" />
+
+      <g>${buildTicksForStyle(styleId, tk, isPreview)}</g>
+
+      <polygon points="130,61 132.4,64.5 130,68 127.6,64.5" fill="${tk.textSub}" opacity="0.72" />
+      <text x="130" y="77" text-anchor="middle" fill="${tk.textSub}" font-size="7.2" font-weight="700" letter-spacing="2.4" opacity="0.72">ATELIER</text>
+
+      <g>
+        <g ${staticAngles ? '' : 'id="clock-hand-hour"'} transform="rotate(${hrRot} 130 130)">
+          ${hourHandSvg}
+        </g>
+        <g ${staticAngles ? '' : 'id="clock-hand-minute"'} transform="rotate(${minRot} 130 130)">
+          ${minHandSvg}
+        </g>
+        <g ${staticAngles ? '' : 'id="clock-hand-second"'} transform="rotate(${secRot} 130 130)">
+          ${secHandSvg}
+        </g>
+      </g>
+
+      <circle cx="130" cy="130" r="5.2" fill="${tk.handSecond}" />
+      <circle cx="130" cy="130" r="2.1" fill="${tk.dialEdge}" />
+    </svg>
+  `;
+}
+
+let cachedDateLineKey = '';
+let cachedDateLineVal = null;
+
+function getTodayDatesLine(lang) {
+  const now = new Date();
+  const key = `${lang}:${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
+  if (cachedDateLineKey === key && cachedDateLineVal) {
+    return cachedDateLineVal;
+  }
+  const isAr = lang === 'ar';
+  let hijri = '';
+  let greg = '';
+  try {
+    const meta = computeOfflineDateMeta(now);
+    const h = meta.hijri;
+    hijri = isAr
+      ? `${formatNum(h.day)} ${h.month.ar} ${formatNum(h.year)} هـ`
+      : `${h.day} ${h.month.en} ${h.year} AH`;
+  } catch {
+    hijri = '';
+  }
+  try {
+    greg = new Intl.DateTimeFormat(isAr ? 'ar-EG' : 'en-US', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    }).format(now);
+  } catch {
+    greg = now.toDateString();
+  }
+  cachedDateLineKey = key;
+  cachedDateLineVal = { hijri, greg };
+  return cachedDateLineVal;
+}
+
+function getHomeLocationText() {
+  const lang = getLang();
+  return getSavedLocationLabel(lang) || (lang === 'ar' ? 'القاهرة' : 'Cairo');
+}
+
+function updateHomeLocationUI() {
+  const el = document.getElementById('home-location-text');
+  if (el) el.textContent = getHomeLocationText();
+}
+
+const LOCATION_PIN_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>`;
+
+function buildStageInner(styleId, idPrefix, staticAngles) {
+  const isMain = !staticAngles;
+  const { hijri, greg } = getTodayDatesLine(getLang());
+  const locText = getHomeLocationText();
+  const locMarkup = isMain
+    ? `<a href="#/prayer" class="home-clock-location">${LOCATION_PIN_SVG}<span id="home-location-text">${locText}</span></a>`
+    : `<div class="home-clock-location">${LOCATION_PIN_SVG}<span>${locText}</span></div>`;
+  return `
+    <div class="home-clock-dates">
+      ${locMarkup}
+      <div class="home-clock-dates__row">
+        ${hijri ? `<span class="home-clock-dates__hijri" ${isMain ? 'id="home-hijri-date"' : ''}>${hijri}</span>` : ''}
+        ${hijri && greg ? `<span class="home-clock-dates__sep">•</span>` : ''}
+        <span class="home-clock-dates__greg">${greg}</span>
+      </div>
+    </div>
+    <div class="tall-clock-card__clock">
+      ${
+        isMain
+          ? `<button type="button" class="luxury-clock-wrap" id="home-clock-btn" aria-label="Choose clock style">
+               <div class="luxury-clock-slot" id="home-clock-slot">${buildClockSvg(styleId, idPrefix, null)}</div>
+             </button>`
+          : `<div class="luxury-clock-wrap luxury-clock-wrap--preview">
+               ${buildClockSvg(styleId, idPrefix, staticAngles)}
+             </div>`
+      }
+    </div>
+    ${
+      isMain
+        ? `<a href="#/prayer" class="home-clock-prayer">
+             <div class="home-clock-prayer__meta">
+               <span>${t('home_next_prayer')}</span>
+               <span class="home-clock-prayer__dot">•</span>
+               <span class="home-clock-prayer__time" id="next-prayer-time">${lastPrayerSnapshot.time}</span>
+             </div>
+             <div class="home-clock-prayer__hero-row">
+               <div class="home-clock-prayer__name" id="next-prayer-name">${lastPrayerSnapshot.name}</div>
+               <span class="home-clock-prayer__vsep" aria-hidden="true"></span>
+               <div class="home-clock-prayer__timer" id="countdown-timer" dir="ltr">
+                 <span id="cd-hours">${lastPrayerSnapshot.h}</span><span class="home-clock-prayer__colon">:</span><span id="cd-minutes">${lastPrayerSnapshot.m}</span><span class="home-clock-prayer__colon">:</span><span id="cd-seconds">${lastPrayerSnapshot.s}</span>
+               </div>
+             </div>
+           </a>`
+        : `<div class="home-clock-prayer">
+             <div class="home-clock-prayer__meta">
+               <span>${t('home_next_prayer')}</span>
+               <span class="home-clock-prayer__dot">•</span>
+               <span class="home-clock-prayer__time">${lastPrayerSnapshot.time}</span>
+             </div>
+             <div class="home-clock-prayer__hero-row">
+               <div class="home-clock-prayer__name">${lastPrayerSnapshot.name}</div>
+               <span class="home-clock-prayer__vsep" aria-hidden="true"></span>
+               <div class="home-clock-prayer__timer" dir="ltr">
+                 <span>${lastPrayerSnapshot.h}</span><span class="home-clock-prayer__colon">:</span><span>${lastPrayerSnapshot.m}</span><span class="home-clock-prayer__colon">:</span><span>${lastPrayerSnapshot.s}</span>
+               </div>
+             </div>
+           </div>`
+    }
+  `;
+}
+
 export function render(container) {
   cleanup();
   isMounted = true;
+  isTabActive = false;
+
+  const instant = getInstantCachedPrayerData();
+  if (instant?.data?.timings) {
+    activeTimings = instant.data.timings;
+    const next = getNextPrayer(activeTimings);
+    lastPrayerSnapshot.name = t(getPrayerDisplayKey(next.name, next.tomorrow));
+    lastPrayerSnapshot.time = formatPrayerTimeDisplay(next.time);
+    const diff = getTimeDiff(next.time);
+    const { hours, minutes, seconds } = formatCountdown(diff);
+    lastPrayerSnapshot.h = pad(hours);
+    lastPrayerSnapshot.m = pad(minutes);
+    lastPrayerSnapshot.s = pad(seconds);
+  }
 
   container.innerHTML = `
-    <div class="page page--home fade-in">
-      <!-- ✦ Next Prayer Widget ✦ -->
-      <div class="prayer-widget-wrapper">
-        <div class="home-prayer-widget glass-card">
-          <div class="prayer-widget__label">${t('home_next_prayer')}</div>
-          <div class="prayer-widget__name" id="next-prayer-name">--</div>
-          <div class="prayer-widget__time" id="next-prayer-time">--:--</div>
-          <div class="prayer-widget__loc hidden" id="next-prayer-loc"></div>
-          <div class="prayer-widget__countdown">
-            <span class="countdown-label">${t('home_time_remaining')}</span>
-            <div class="countdown-timer" id="countdown-timer" dir="ltr">
-              <div class="countdown-unit">
-                <span id="cd-hours">00</span>
-                <small>${t('hours')}</small>
-              </div>
-              <div class="countdown-sep">:</div>
-              <div class="countdown-unit">
-                <span id="cd-minutes">00</span>
-                <small>${t('minutes')}</small>
-              </div>
-              <div class="countdown-sep">:</div>
-              <div class="countdown-unit">
-                <span id="cd-seconds">00</span>
-                <small>${t('seconds')}</small>
-              </div>
-            </div>
-          </div>
-        </div>
+    <div class="page page--home page--home-minimal home-theme--${currentClockStyle} fade-in" id="home-page-root">
+      <div class="home-clock-stage" id="home-clock-stage">
+        ${buildStageInner(currentClockStyle, 'main', null)}
       </div>
 
-      <!-- ✦ Quick Access Grid ✦ -->
-      <section class="home-section">
-        <h2 class="section-title">${t('home_quick_access')}</h2>
-        <div class="quick-access-grid">
-          <a href="#/quran" class="quick-card">
-            <div class="quick-card__icon-wrapper">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h7a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z"/><path d="M22 4h-7a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h8z"/></svg>
-            </div>
-            <span class="quick-card__title">${t('nav_quran')}</span>
-          </a>
-          <a href="#/azkar" class="quick-card">
-            <div class="quick-card__icon-wrapper">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="4" r="1.4" fill="currentColor"/><circle cx="18.9" cy="8" r="1.4" fill="currentColor"/><circle cx="18.9" cy="16" r="1.4" fill="currentColor"/><circle cx="12" cy="20" r="1.4" fill="currentColor"/><circle cx="5.1" cy="16" r="1.4" fill="currentColor"/><circle cx="5.1" cy="8" r="1.4" fill="currentColor"/></svg>
-            </div>
-            <span class="quick-card__title">${t('nav_azkar')}</span>
-          </a>
-          <a href="#/prayer" class="quick-card">
-            <div class="quick-card__icon-wrapper">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
-            </div>
-            <span class="quick-card__title">${t('nav_prayer')}</span>
-          </a>
-          <a href="#/qibla" class="quick-card">
-            <div class="quick-card__icon-wrapper">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
-            </div>
-            <span class="quick-card__title">${t('home_qibla')}</span>
-          </a>
+      <!-- Full Tall-Card Horizontal Swipe Picker (Zero-Lag GPU 120fps, No X Button!) -->
+      <div class="clock-picker-backdrop hidden" id="clock-picker-backdrop">
+        <div class="clock-picker-modal" id="clock-picker-modal">
+          <div class="clock-picker-topbar">
+            <span class="clock-picker-title">${getLang() === 'ar' ? 'اختر تصميم الساعة' : 'Choose Clock Design'}</span>
+          </div>
+          <div class="clock-picker-carousel" id="clock-picker-carousel"></div>
         </div>
-      </section>
-
-      <!-- ✦ Open Tasbeeh Live Banner ✦ -->
-      <a href="#/tasbeeh" class="tasbeeh-banner-card glass-card" id="home-tasbeeh-card">
-        <div class="tasbeeh-banner__icon">📿</div>
-        <div class="tasbeeh-banner__text">
-          <div class="tasbeeh-banner__title">${t('tasbeeh_home_card_title')}</div>
-          <div class="tasbeeh-banner__sub" id="home-tasbeeh-summary">${t('tasbeeh_home_card_cta')}</div>
-        </div>
-        <span class="tasbeeh-banner__badge hidden" id="home-tasbeeh-badge">●</span>
-      </a>
-
-      <!-- ✦ Last Read Bookmark ✦ -->
-      ${renderLastRead()}
-
-      <!-- ✦ Saved Bookmarks ✦ -->
-      ${renderBookmarksList()}
+      </div>
     </div>
   `;
 
-  loadPrayerData();
-  loadHomeTasbeehSummary();
-  initBookmarkDeleteEvents(container);
-}
-
-function applyHomeTasbeehSummary(ts) {
-  if (!isMounted || !ts) return;
-  const summaryEl = document.getElementById('home-tasbeeh-summary');
-  const badgeEl = document.getElementById('home-tasbeeh-badge');
-  const lang = getLang();
-  const label = lang === 'ar' ? ts.selectedLabelAr : ts.selectedLabelEn;
-  if (summaryEl) {
-    summaryEl.textContent = `${label} • ${formatNum(ts.todayCount || 0)} (${t('tasbeeh_today_total')}: ${formatNum(ts.todayTotal || 0)})`;
-  }
-  if (badgeEl) {
-    badgeEl.classList.toggle('hidden', !ts.active);
-    badgeEl.textContent = ts.active ? `● ${t('tasbeeh_status_active')}` : '';
-  }
-}
-
-async function loadHomeTasbeehSummary() {
-  try {
-    const ts = await getTasbeehState();
-    applyHomeTasbeehSummary(ts);
+  initClockPickerEvents();
+  locationUpdateHandler = (e) => {
     if (!isMounted) return;
-    unsubscribeTasbeeh = await subscribeTasbeehChanges((updated) => {
-      applyHomeTasbeehSummary(updated);
-    });
-  } catch {
-    // Ignore summary fetch failure
+    updateHomeLocationUI();
+    const timings = e?.detail?.prayerData?.timings;
+    if (timings) {
+      activeTimings = timings;
+      if (isTabActive) applyCurrentNextPrayer();
+    }
+  };
+  window.addEventListener('deen-location-updated', locationUpdateHandler);
+  clockStyleSyncHandler = (e) => {
+    if (!isMounted) return;
+    const nextId = e?.detail?.styleId;
+    if (!nextId || nextId === currentClockStyle) return;
+    currentClockStyle = nextId;
+    swapMainClockStyle(currentClockStyle);
+  };
+  window.addEventListener('deen-clock-style-changed', clockStyleSyncHandler);
+  loadPrayerData();
+}
+
+export function activate() {
+  if (!isMounted) return;
+  isTabActive = true;
+  document.body.classList.add('home-no-scroll');
+  const savedStyle = loadSavedClockStyle();
+  if (savedStyle !== currentClockStyle) {
+    currentClockStyle = savedStyle;
+    swapMainClockStyle(currentClockStyle);
+  }
+  applyBodyTheme(currentClockStyle);
+  updateHomeLocationUI();
+  startClock();
+  if (activeTimings) {
+    applyCurrentNextPrayer();
   }
 }
 
-function renderLastRead() {
-  const lastRead = getLastRead();
-  if (!lastRead) return '';
-
-  const safeSurahName = escapeHtml(lastRead.surahName);
-  const safeSnippet = lastRead.ayahText ? escapeHtml(lastRead.ayahText) : '';
-  const pageBadge = lastRead.pageNumber
-    ? ` • ${t('quran_page')} ${formatNum(lastRead.pageNumber)}`
-    : '';
-
-  const ayahInfo = lastRead.ayahNumber
-    ? `<div class="last-read__ayah">${t('quran_ayah_single')} ${formatNum(lastRead.ayahNumber)}${pageBadge}</div>
-       ${safeSnippet ? `<div class="last-read__snippet">${safeSnippet}</div>` : ''}`
-    : '';
-
-  const ayahPath = lastRead.ayahNumber ? `/${lastRead.ayahNumber}` : '';
-  const arrow = getLang() === 'ar' ? '←' : '→';
-
-  return `
-    <a href="#/quran/${lastRead.surahNumber}${ayahPath}" class="last-read-card glass-card">
-      <span class="last-read__icon">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
-      </span>
-      <div class="last-read__info">
-        <span class="last-read__label">${t('quran_last_read')}</span>
-        <span class="last-read__surah">${safeSurahName}</span>
-        ${ayahInfo}
-      </div>
-      <span class="last-read__action">${t('quran_continue')} ${arrow}</span>
-    </a>
-  `;
+export function deactivate() {
+  isTabActive = false;
+  document.body.classList.remove('home-no-scroll');
+  if (typeof window.__deenCloseClockPicker === 'function') {
+    window.__deenCloseClockPicker();
+  }
+  if (clockRafId) {
+    cancelAnimationFrame(clockRafId);
+    clockRafId = null;
+  }
+  if (countdownInterval) {
+    clearInterval(countdownInterval);
+    countdownInterval = null;
+  }
+  if (rolloverTimer) {
+    clearTimeout(rolloverTimer);
+    rolloverTimer = null;
+  }
+  if (carouselPrewarmTimer) {
+    clearTimeout(carouselPrewarmTimer);
+    carouselPrewarmTimer = null;
+  }
 }
 
-function renderBookmarksList() {
-  const bookmarks = getBookmarks();
-  if (!bookmarks || bookmarks.length === 0) return '';
+function initClockPickerEvents() {
+  const pageRoot = document.getElementById('home-page-root');
+  if (pageRoot) {
+    pageRoot.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+  const stage = document.getElementById('home-clock-stage');
+  const backdrop = document.getElementById('clock-picker-backdrop');
+  if (backdrop && backdrop.parentElement !== document.body) {
+    document.body.appendChild(backdrop);
+  }
+  const carousel = document.getElementById('clock-picker-carousel');
+  let carouselBuiltLang = null;
+  let pickerOpenedAt = 0;
 
-  return `
-    <section class="bookmarks-section">
-      <h2 class="section-title">${t('quran_bookmarks')}</h2>
-      <div class="bookmarks-grid">
-        ${bookmarks
-          .map(
-            (b) => `
-          <div class="bookmark-card glass-card" id="bookmark-item-${b.surahNumber}-${b.ayahNumber}">
-            <a href="#/quran/${b.surahNumber}/${b.ayahNumber}" class="bookmark-card__link">
-              <span class="bookmark-card__icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 2h12a2 2 0 0 1 2 2v18l-8-4-8 4V4a2 2 0 0 1 2-2z"/></svg>
-              </span>
-              <div class="bookmark-card__info">
-                <span class="bookmark-card__surah">${escapeHtml(b.surahName)}</span>
-                <span class="bookmark-card__ayah">${t('quran_ayah_single')} ${formatNum(b.ayahNumber)}</span>
-                ${b.ayahText ? `<p class="bookmark-card__snippet">${escapeHtml(b.ayahText)}</p>` : ''}
-              </div>
-            </a>
-            <button class="bookmark-card__delete" data-surah="${b.surahNumber}" data-ayah="${b.ayahNumber}" aria-label="Delete Bookmark">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
-            </button>
-          </div>
-        `
-          )
-          .join('')}
-      </div>
-    </section>
-  `;
-}
-
-function initBookmarkDeleteEvents(container) {
-  container.addEventListener('click', (e) => {
-    const btn = e.target.closest('.bookmark-card__delete');
-    if (!btn) return;
-    e.preventDefault();
-    e.stopPropagation();
-
-    const surahNum = parseInt(btn.dataset.surah, 10);
-    const ayahNum = parseInt(btn.dataset.ayah, 10);
-    removeBookmark(surahNum, ayahNum);
-
-    const card = document.getElementById(`bookmark-item-${surahNum}-${ayahNum}`);
-    if (card) {
-      card.style.transition = 'opacity 0.25s ease, transform 0.25s ease';
-      card.style.opacity = '0';
-      card.style.transform = 'scale(0.95)';
-      setTimeout(() => {
-        card.remove();
-        if (getBookmarks().length === 0) {
-          container.querySelector('.bookmarks-section')?.remove();
+  const bindMainClockTap = () => {
+    const clockBtn = document.getElementById('home-clock-btn');
+    if (clockBtn && backdrop && carousel) {
+      clockBtn.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        e.preventDefault();
+        e.stopPropagation();
+        pickerOpenedAt = performance.now();
+        // Pause hidden main clock rAF while picker is open so swiping is pure 120fps!
+        if (clockRafId) {
+          cancelAnimationFrame(clockRafId);
+          clockRafId = null;
         }
-      }, 250);
+        const curLang = getLang();
+        if (carouselBuiltLang !== curLang || !carousel.children.length) {
+          renderTallCardCarousel(carousel);
+          carouselBuiltLang = curLang;
+        } else {
+          carousel.querySelectorAll('.tall-card-slide').forEach((s) => {
+            s.classList.toggle('is-selected', s.dataset.styleId === currentClockStyle);
+          });
+        }
+        backdrop.classList.remove('hidden');
+        backdrop.classList.add('is-open');
+        const activeSlide = carousel.querySelector(`.tall-card-slide[data-style-id="${currentClockStyle}"]`);
+        if (activeSlide) {
+          activeSlide.scrollIntoView({ behavior: 'instant', inline: 'center', block: 'nearest' });
+        }
+      });
     }
-  });
+  };
+
+  bindMainClockTap();
+
+  if (carousel && !carousel.children.length) {
+    if (carouselPrewarmTimer) clearTimeout(carouselPrewarmTimer);
+    carouselPrewarmTimer = setTimeout(() => {
+      carouselPrewarmTimer = null;
+      if (!isMounted || !carousel.isConnected) return;
+      const curLang = getLang();
+      if (carouselBuiltLang !== curLang || !carousel.children.length) {
+        renderTallCardCarousel(carousel);
+        carouselBuiltLang = curLang;
+      }
+    }, 260);
+  }
+
+  const closePicker = () => {
+    if (!backdrop) return;
+    backdrop.classList.remove('is-open');
+    backdrop.classList.add('hidden');
+    document.body.classList.remove('modal-open');
+    if (isMounted && !clockRafId) {
+      startClock();
+    }
+  };
+  window.__deenCloseClockPicker = closePicker;
+
+  if (backdrop) {
+    backdrop.addEventListener('pointerdown', (e) => {
+      if (performance.now() - pickerOpenedAt < 100) return;
+      if (e.target === backdrop || e.target.closest('.clock-picker-topbar')) {
+        e.preventDefault();
+        closePicker();
+      }
+    });
+  }
+
+  if (carousel) {
+    let downX = 0;
+    let downY = 0;
+    let moved = false;
+    let startedInCarousel = false;
+    let lastScrollAt = 0;
+
+    carousel.addEventListener('scroll', () => {
+      lastScrollAt = performance.now();
+      moved = true;
+    }, { passive: true });
+
+    carousel.addEventListener('pointerdown', (e) => {
+      if (performance.now() - pickerOpenedAt < 100) {
+        startedInCarousel = false;
+        return;
+      }
+      downX = e.clientX;
+      downY = e.clientY;
+      moved = false;
+      startedInCarousel = true;
+    }, { passive: true });
+
+    carousel.addEventListener('pointermove', (e) => {
+      if (startedInCarousel && !moved && Math.hypot(e.clientX - downX, e.clientY - downY) > 10) {
+        moved = true;
+      }
+    }, { passive: true });
+
+    carousel.addEventListener('pointercancel', () => {
+      startedInCarousel = false;
+      moved = false;
+    }, { passive: true });
+
+    carousel.addEventListener('pointerup', (e) => {
+      const wasValidDown = startedInCarousel;
+      startedInCarousel = false;
+      if (!wasValidDown || moved || performance.now() - lastScrollAt < 140) return;
+      const slide = e.target.closest('.tall-card-slide');
+      if (!slide) return;
+      const styleId = slide.dataset.styleId;
+      if (!styleId) return;
+      // 0ms instant 1-tap selection & close (zero ghost tap, zero stage teardown!)
+      saveClockStyle(styleId);
+      swapMainClockStyle(styleId);
+      applyBodyTheme(styleId);
+      closePicker();
+    });
+  }
+}
+
+function renderTallCardCarousel(carousel) {
+  const lang = getLang();
+  const now = new Date();
+  const sec = now.getSeconds();
+  const min = now.getMinutes() + sec / 60;
+  const hr = (now.getHours() % 12) + min / 60;
+  const previewAngles = {
+    hr: (hr * 30).toFixed(1),
+    min: (min * 6).toFixed(1),
+    sec: (sec * 6).toFixed(1),
+  };
+
+  carousel.innerHTML = CLOCK_STYLES.map((style) => {
+    const active = style.id === currentClockStyle;
+    const label = lang === 'ar' ? style.nameAr : style.nameEn;
+    return `
+      <div class="tall-card-slide ${active ? 'is-selected' : ''}" data-style-id="${style.id}">
+        <div class="home-tall-card home-tall-card--slide home-theme--${style.id}">
+          ${buildStageInner(style.id, 'prev', previewAngles)}
+        </div>
+        <div class="tall-card-slide__label">${label}</div>
+        <span class="tall-card-slide__dot" aria-hidden="true"></span>
+      </div>
+    `;
+  }).join('');
+}
+
+let clockVisibilityHandler = null;
+
+function startClock() {
+  if (clockRafId) cancelAnimationFrame(clockRafId);
+
+  let hourEl = document.getElementById('clock-hand-hour');
+  let minEl = document.getElementById('clock-hand-minute');
+  let secEl = document.getElementById('clock-hand-second');
+  let hmEl = document.getElementById('clock-digital-hm');
+  let subEl = document.getElementById('clock-digital-sub');
+  let dateEl = document.getElementById('clock-digital-date');
+  let arcEl = document.getElementById('clock-digital-arc');
+  let cachedStyle = currentClockStyle;
+  let lastHrRot = '';
+  let lastMinRot = '';
+  let lastDigitalSec = -1;
+  let lastPaintMs = 0;
+
+  if (!clockVisibilityHandler) {
+    clockVisibilityHandler = () => {
+      if (!isMounted) return;
+      if (document.visibilityState === 'hidden') {
+        if (clockRafId) {
+          cancelAnimationFrame(clockRafId);
+          clockRafId = null;
+        }
+      } else if (!clockRafId) {
+        lastPaintMs = 0;
+        clockRafId = requestAnimationFrame(frame);
+      }
+    };
+    document.addEventListener('visibilitychange', clockVisibilityHandler);
+  }
+
+  function frame(nowTs) {
+    if (!isMounted || !isTabActive || document.visibilityState === 'hidden') {
+      clockRafId = null;
+      return;
+    }
+    // Smooth 30fps cap for SVG clock hands (silky sweep, 75% less CPU/battery than 120fps SVG mutations!)
+    if (nowTs - lastPaintMs < 32) {
+      clockRafId = requestAnimationFrame(frame);
+      return;
+    }
+    lastPaintMs = nowTs;
+    if (cachedStyle !== currentClockStyle || (currentClockStyle === 'digital_minimal' ? !arcEl?.isConnected : !secEl?.isConnected)) {
+      cachedStyle = currentClockStyle;
+      hourEl = document.getElementById('clock-hand-hour');
+      minEl = document.getElementById('clock-hand-minute');
+      secEl = document.getElementById('clock-hand-second');
+      hmEl = document.getElementById('clock-digital-hm');
+      subEl = document.getElementById('clock-digital-sub');
+      dateEl = document.getElementById('clock-digital-date');
+      arcEl = document.getElementById('clock-digital-arc');
+      lastHrRot = '';
+      lastMinRot = '';
+      lastDigitalSec = -1;
+    }
+
+    const now = new Date();
+    const sInt = now.getSeconds();
+    const sec = sInt + now.getMilliseconds() / 1000;
+
+    if (currentClockStyle === 'digital_minimal') {
+      if (sInt !== lastDigitalSec) {
+        lastDigitalSec = sInt;
+        const d = formatDigitalClockParts(now);
+        if (hmEl && hmEl.textContent !== d.hm) hmEl.textContent = d.hm;
+        const subStr = `${d.sec} · ${d.ampm}`;
+        if (subEl && subEl.textContent !== subStr) subEl.textContent = subStr;
+        if (dateEl && dateEl.textContent !== d.dateLine) dateEl.textContent = d.dateLine;
+      }
+      if (arcEl) {
+        arcEl.setAttribute('stroke-dashoffset', (DIGITAL_ARC_CIRC * (1 - sec / 60)).toFixed(2));
+      }
+    } else {
+      const min = now.getMinutes() + sec / 60;
+      const hr = (now.getHours() % 12) + min / 60;
+      const hrRot = (hr * 30).toFixed(2);
+      const minRot = (min * 6).toFixed(2);
+
+      if (hourEl && hrRot !== lastHrRot) {
+        lastHrRot = hrRot;
+        hourEl.setAttribute('transform', `rotate(${hrRot} 130 130)`);
+      }
+      if (minEl && minRot !== lastMinRot) {
+        lastMinRot = minRot;
+        minEl.setAttribute('transform', `rotate(${minRot} 130 130)`);
+      }
+      if (secEl) secEl.setAttribute('transform', `rotate(${(sec * 6).toFixed(2)} 130 130)`);
+    }
+
+    clockRafId = requestAnimationFrame(frame);
+  }
+
+  clockRafId = requestAnimationFrame(frame);
 }
 
 async function loadPrayerData() {
+  const instant = getInstantCachedPrayerData();
+  if (instant?.data?.timings && isMounted) {
+    activeTimings = instant.data.timings;
+    applyCurrentNextPrayer();
+  }
+
   try {
     let data;
-    let locLabel = '';
     try {
       const pos = await getUserLocation();
       data = await getPrayerTimes(pos.lat, pos.lng);
@@ -257,32 +878,29 @@ async function loadPrayerData() {
       const lastKnown = getLastKnownLocation();
       if (lastKnown) {
         data = await getPrayerTimes(lastKnown.lat, lastKnown.lng);
-        locLabel = t('prayer_gps_loc');
       } else {
         data = await getPrayerTimesByCity('Cairo', 'Egypt');
-        locLabel = t('prayer_fallback_cairo');
       }
     }
 
     if (!isMounted || !data?.timings) return;
 
-    const locEl = document.getElementById('next-prayer-loc');
-    if (locEl) {
-      const parts = [];
-      if (locLabel) parts.push(locLabel);
-      if (data.offline) parts.push(t('prayer_offline_badge'));
-      if (parts.length > 0) {
-        locEl.textContent = `📍 ${parts.join(' • ')}`;
-        locEl.classList.remove('hidden');
-      } else {
-        locEl.classList.add('hidden');
-      }
-    }
-
+    updateHomeLocationUI();
     activeTimings = data.timings;
     applyCurrentNextPrayer();
+
+    if (data.date?.hijri) {
+      const h = data.date.hijri;
+      const hijriEl = document.getElementById('home-hijri-date');
+      if (hijriEl) {
+        const lang = getLang();
+        hijriEl.textContent = lang === 'ar'
+          ? `${h.day} ${h.month.ar} ${h.year} هـ`
+          : `${h.day} ${h.month.en} ${h.year} AH`;
+      }
+    }
   } catch {
-    // Gracefully stay at placeholder if unexpected error occurs
+    // Keep instant cached timings on failure
   }
 }
 
@@ -290,17 +908,34 @@ function applyCurrentNextPrayer() {
   if (!isMounted || !activeTimings) return;
   const next = getNextPrayer(activeTimings);
 
+  const nameStr = t(getPrayerDisplayKey(next.name, next.tomorrow));
+  const timeStr = formatPrayerTimeDisplay(next.time);
+  lastPrayerSnapshot.name = nameStr;
+  lastPrayerSnapshot.time = timeStr;
+
   const nameEl = document.getElementById('next-prayer-name');
   const timeEl = document.getElementById('next-prayer-time');
 
-  if (nameEl) nameEl.textContent = t(PRAYER_KEYS[next.name] || next.name);
-  if (timeEl) timeEl.textContent = formatPrayerTimeDisplay(next.time);
+  if (nameEl) nameEl.textContent = nameStr;
+  if (timeEl) timeEl.textContent = timeStr;
 
-  startCountdown(next.time);
+  if (isTabActive) {
+    startCountdown(next.time);
+  }
 }
+
+let rolloverTimer = null;
 
 function startCountdown(timeStr) {
   if (countdownInterval) clearInterval(countdownInterval);
+  if (rolloverTimer) {
+    clearTimeout(rolloverTimer);
+    rolloverTimer = null;
+  }
+  if (carouselPrewarmTimer) {
+    clearTimeout(carouselPrewarmTimer);
+    carouselPrewarmTimer = null;
+  }
   if (!isMounted || !timeStr || timeStr === '--:--') return;
 
   let prevDiff = getTimeDiff(timeStr);
@@ -313,21 +948,31 @@ function startCountdown(timeStr) {
     }
 
     const diff = getTimeDiff(timeStr);
-    // Detect rollover past prayer time (diff jumps up to ~24h or drops to <= 1s)
+    // Avoid synchronous recursion crash 1 second before prayer! Schedule rollover cleanly via setTimeout.
     if (diff <= 1000 || diff > prevDiff + 60000) {
-      applyCurrentNextPrayer();
+      clearInterval(countdownInterval);
+      countdownInterval = null;
+      const waitMs = diff <= 1000 ? Math.max(120, diff + 120) : 120;
+      rolloverTimer = setTimeout(() => {
+        rolloverTimer = null;
+        if (isMounted) applyCurrentNextPrayer();
+      }, waitMs);
       return;
     }
     prevDiff = diff;
 
     const { hours, minutes, seconds } = formatCountdown(diff);
+    lastPrayerSnapshot.h = pad(hours);
+    lastPrayerSnapshot.m = pad(minutes);
+    lastPrayerSnapshot.s = pad(seconds);
+
     const hEl = document.getElementById('cd-hours');
     const mEl = document.getElementById('cd-minutes');
     const sEl = document.getElementById('cd-seconds');
 
-    if (hEl) hEl.textContent = pad(hours);
-    if (mEl) mEl.textContent = pad(minutes);
-    if (sEl) sEl.textContent = pad(seconds);
+    if (hEl) hEl.textContent = lastPrayerSnapshot.h;
+    if (mEl) mEl.textContent = lastPrayerSnapshot.m;
+    if (sEl) sEl.textContent = lastPrayerSnapshot.s;
   }
 
   tick();
@@ -336,10 +981,34 @@ function startCountdown(timeStr) {
 
 export function cleanup() {
   isMounted = false;
+  isTabActive = false;
   activeTimings = null;
-  if (unsubscribeTasbeeh) {
-    unsubscribeTasbeeh();
-    unsubscribeTasbeeh = null;
+  delete window.__deenCloseClockPicker;
+  if (clockVisibilityHandler) {
+    document.removeEventListener('visibilitychange', clockVisibilityHandler);
+    clockVisibilityHandler = null;
+  }
+  if (rolloverTimer) {
+    clearTimeout(rolloverTimer);
+    rolloverTimer = null;
+  }
+  if (carouselPrewarmTimer) {
+    clearTimeout(carouselPrewarmTimer);
+    carouselPrewarmTimer = null;
+  }
+  if (locationUpdateHandler) {
+    window.removeEventListener('deen-location-updated', locationUpdateHandler);
+    locationUpdateHandler = null;
+  }
+  if (clockStyleSyncHandler) {
+    window.removeEventListener('deen-clock-style-changed', clockStyleSyncHandler);
+    clockStyleSyncHandler = null;
+  }
+  document.body.classList.remove('home-no-scroll');
+  document.getElementById('clock-picker-backdrop')?.remove();
+  if (clockRafId) {
+    cancelAnimationFrame(clockRafId);
+    clockRafId = null;
   }
   if (countdownInterval) {
     clearInterval(countdownInterval);

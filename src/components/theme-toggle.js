@@ -9,9 +9,28 @@ export function getTheme() {
   return document.documentElement.getAttribute('data-theme') || 'dark';
 }
 
-export function setTheme(theme) {
+let themeSwitchRaf = null;
+
+export function setTheme(theme, force = false) {
   const valid = theme === 'light' ? 'light' : 'dark';
-  document.documentElement.setAttribute('data-theme', valid);
+  const root = document.documentElement;
+  if (!force && root.getAttribute('data-theme') === valid) {
+    return;
+  }
+
+  // Suppress all CSS color/background/border/shadow transitions during the 1-frame theme swap
+  // so WebView does ONE crisp instant repaint instead of 15-20 choppy software repaint frames!
+  root.classList.add('theme-switching');
+  root.setAttribute('data-theme', valid);
+
+  if (themeSwitchRaf) cancelAnimationFrame(themeSwitchRaf);
+  themeSwitchRaf = requestAnimationFrame(() => {
+    themeSwitchRaf = requestAnimationFrame(() => {
+      themeSwitchRaf = null;
+      root.classList.remove('theme-switching');
+    });
+  });
+
   try {
     localStorage.setItem('deen-theme', valid);
   } catch {
@@ -20,7 +39,7 @@ export function setTheme(theme) {
 
   const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) {
-    metaTheme.setAttribute('content', valid === 'light' ? '#F5F2EB' : '#0A0A0F');
+    metaTheme.setAttribute('content', valid === 'light' ? '#F7F5F0' : '#0E0F11');
   }
 
   // Sync Android native statusBarColor & navigationBarColor + icon contrast immediately!
@@ -44,10 +63,10 @@ export function initTheme() {
   }
 
   if (saved === 'light' || saved === 'dark') {
-    setTheme(saved);
+    setTheme(saved, true);
   } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
-    setTheme('light');
+    setTheme('light', true);
   } else {
-    setTheme('dark');
+    setTheme('dark', true);
   }
 }

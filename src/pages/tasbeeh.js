@@ -22,14 +22,123 @@ import {
   openAccessibilitySettings,
   requestTasbeehNotifications,
   requestPinTasbeehWidget,
+  setTasbeehOverlayAppearance,
   subscribeTasbeehChanges,
 } from '../api/tasbeeh.js';
 
+const NOTCH_STYLES = [
+  {
+    id: 'edge_notch',
+    labelKey: 'tasbeeh_style_edge_notch',
+    svg: `<svg viewBox="0 0 40 56" width="32" height="44" aria-hidden="true">
+      <path d="M40 2 C40 10 34 12 22 12 C16 12 14 14 14 20 L14 34 C14 40 16 42 22 42 C34 42 40 44 40 52 Z" fill="currentColor" opacity="0.92"/>
+      <circle cx="27" cy="18" r="4" fill="none" stroke="#FF5A2C" stroke-width="1.8"/>
+      <circle cx="27" cy="27" r="4" fill="none" stroke="#E2C992" stroke-width="1.8"/>
+      <circle cx="27" cy="36" r="4" fill="none" stroke="#EAB308" stroke-width="1.8"/>
+      <circle cx="27" cy="49" r="5" fill="currentColor" opacity="0.92"/>
+    </svg>`,
+  },
+  {
+    id: 'slim_edge',
+    labelKey: 'tasbeeh_style_slim_edge',
+    svg: `<svg viewBox="0 0 40 56" width="32" height="44" aria-hidden="true">
+      <path d="M40 6 C40 13 35 15 26 15 C22 15 20 17 20 21 L20 33 C20 37 22 39 26 39 C35 39 40 41 40 48 Z" fill="currentColor" opacity="0.92"/>
+      <circle cx="30" cy="24" r="4.2" fill="none" stroke="#E2C992" stroke-width="1.8"/>
+      <rect x="24" y="32" width="12" height="3.2" rx="1.6" fill="#CBD5E1" opacity="0.55"/>
+      <circle cx="30" cy="46" r="4.2" fill="currentColor" opacity="0.92"/>
+    </svg>`,
+  },
+  {
+    id: 'liquid_capsule',
+    labelKey: 'tasbeeh_style_liquid_capsule',
+    svg: `<svg viewBox="0 0 40 56" width="32" height="44" aria-hidden="true">
+      <rect x="9" y="5" width="22" height="46" rx="11" fill="currentColor" opacity="0.88" stroke="#E5C158" stroke-opacity="0.45" stroke-width="1"/>
+      <circle cx="20" cy="17" r="7" fill="none" stroke="#E5C158" stroke-width="1.9"/>
+      <rect x="13" y="28" width="14" height="5" rx="2.5" fill="none" stroke="#E5C158" stroke-opacity="0.7" stroke-width="1"/>
+      <circle cx="20" cy="42" r="5" fill="none" stroke="#FF6B63" stroke-width="1.4"/>
+    </svg>`,
+  },
+  {
+    id: 'glow_island',
+    labelKey: 'tasbeeh_style_glow_island',
+    svg: `<svg viewBox="0 0 40 56" width="32" height="44" aria-hidden="true">
+      <rect x="8" y="6" width="24" height="44" rx="7" fill="currentColor" opacity="0.9" stroke="#38BDF8" stroke-width="1.3"/>
+      <rect x="13" y="13" width="14" height="4.5" rx="2" fill="#F8FAFC" opacity="0.85"/>
+      <rect x="12" y="22" width="16" height="3" rx="1.5" fill="#38BDF8"/>
+      <rect x="12" y="29" width="16" height="6" rx="3" fill="#94A3B8" opacity="0.35"/>
+      <rect x="12" y="39" width="16" height="6" rx="3" fill="#FF6B63" opacity="0.5"/>
+    </svg>`,
+  },
+];
+
+const NOTCH_COLOR_PRESETS = [
+  '#000000',
+  '#0B132B',
+  '#1A1612',
+  '#1F140A',
+  '#1E102E',
+  '#1C1F26',
+  '#2A0B14',
+];
+
+const NOTCH_EXTENDED_COLORS = [
+  '#0F172A', '#1E3A5F', '#26211A', '#2B2218',
+  '#4A3820', '#713F12', '#7C2D12', '#7F1D1D',
+  '#831843', '#581C87', '#312E81', '#F8FAFC',
+];
+
+function hslToHex(h, s, l) {
+  const sNorm = Math.max(0, Math.min(100, s)) / 100;
+  const lNorm = Math.max(0, Math.min(100, l)) / 100;
+  const c = (1 - Math.abs(2 * lNorm - 1)) * sNorm;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = lNorm - c / 2;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (h < 60) [r, g, b] = [c, x, 0];
+  else if (h < 120) [r, g, b] = [x, c, 0];
+  else if (h < 180) [r, g, b] = [0, c, x];
+  else if (h < 240) [r, g, b] = [0, x, c];
+  else if (h < 300) [r, g, b] = [x, 0, c];
+  else [r, g, b] = [c, 0, x];
+  const toHex = (v) =>
+    Math.round((v + m) * 255)
+      .toString(16)
+      .padStart(2, '0')
+      .toUpperCase();
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+function hexToHsl(hex) {
+  const clean = String(hex || '#000000').replace('#', '');
+  if (!/^[0-9A-Fa-f]{6}$/.test(clean)) return { h: 210, s: 75, l: 18 };
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const d = max - min;
+  const l = (max + min) / 2;
+  let h = 0;
+  let s = 0;
+  if (d !== 0) {
+    s = d / (1 - Math.abs(2 * l - 1));
+    if (max === r) h = 60 * (((g - b) / d) % 6);
+    else if (max === g) h = 60 * ((b - r) / d + 2);
+    else h = 60 * ((r - g) / d + 4);
+    if (h < 0) h += 360;
+  }
+  return { h: Math.round(h), s: Math.round(s * 100), l: Math.round(l * 100) };
+}
+
 const RING_RADIUS = 58;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+const TASBEEH_UI_CACHE_KEY = 'deen-tasbeeh-ui-cache';
 
 let isMounted = false;
 let state = null;
+let lastMemoryState = null;
 let lastKnownTodayKey = '';
 let viewYear = new Date().getFullYear();
 let viewMonth = new Date().getMonth();
@@ -40,6 +149,52 @@ let resetConfirmTimer = null;
 let unsubscribeNative = null;
 let visibilityRefreshHandler = null;
 let rootContainer = null;
+let lastPermsSignature = null;
+let calendarSyncTimer = null;
+let cacheSaveTimer = null;
+let pulseResetTimer = null;
+let opacitySyncTimer = null;
+let colorSyncTimer = null;
+let customPaletteOpen = false;
+
+function loadCachedTasbeehState() {
+  if (lastMemoryState) return lastMemoryState;
+  try {
+    const raw = localStorage.getItem(TASBEEH_UI_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      lastMemoryState = parsed;
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function scheduleSaveCachedTasbeehState() {
+  if (cacheSaveTimer) clearTimeout(cacheSaveTimer);
+  cacheSaveTimer = setTimeout(() => {
+    cacheSaveTimer = null;
+    if (!state) return;
+    try {
+      localStorage.setItem(TASBEEH_UI_CACHE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore quota errors
+    }
+  }, 450);
+}
+
+function scheduleCalendarCoalescedPatch() {
+  if (calendarSyncTimer) return;
+  calendarSyncTimer = setTimeout(() => {
+    calendarSyncTimer = null;
+    if (isMounted && state) {
+      patchCalendar();
+    }
+  }, 240);
+}
 
 function formatDateKey(year, monthZeroIndexed, day) {
   return `${year}-${String(monthZeroIndexed + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
@@ -110,7 +265,78 @@ function clearResetConfirm() {
 function applyState(nextState) {
   if (!isMounted || !nextState) return;
   const prevToday = lastKnownTodayKey;
+
+  if ((nextState.fastTick || nextState.quickUpdate) && state) {
+    // Merge lightweight native updates into existing state in O(1) without wiping calendar/history!
+    const todayKey = nextState.todayKey || state.todayKey;
+    const dhikrId = nextState.selectedDhikrId || state.selectedDhikrId;
+    const countVal = Math.max(0, Number(nextState.todayCount) || 0);
+    const totalVal = Math.max(0, Number(nextState.todayTotal) || 0);
+
+    // Protect optimistic UI increments from stale out-of-order resolves on the same day & dhikr
+    const sameDhikrAndDay = dhikrId === state.selectedDhikrId && todayKey === state.todayKey;
+    const effectiveCount =
+      nextState.fastTick && sameDhikrAndDay ? Math.max(countVal, Number(state.todayCount) || 0) : countVal;
+    const effectiveTotal =
+      nextState.fastTick && sameDhikrAndDay ? Math.max(totalVal, Number(state.todayTotal) || 0) : totalVal;
+
+    state.active = Boolean(nextState.active);
+    state.todayKey = todayKey;
+    state.selectedDhikrId = dhikrId;
+    if (nextState.selectedLabelAr) state.selectedLabelAr = nextState.selectedLabelAr;
+    if (nextState.selectedLabelEn) state.selectedLabelEn = nextState.selectedLabelEn;
+    state.todayCount = effectiveCount;
+    state.todayTotal = effectiveTotal;
+
+    if (typeof nextState.overlayGranted === 'boolean') state.overlayGranted = nextState.overlayGranted;
+    if (typeof nextState.accessibilityGranted === 'boolean') {
+      state.accessibilityGranted = nextState.accessibilityGranted;
+    }
+    if (typeof nextState.notificationsGranted === 'boolean') {
+      state.notificationsGranted = nextState.notificationsGranted;
+    }
+    if (typeof nextState.overlayStyle === 'string') {
+      state.overlayStyle = nextState.overlayStyle;
+    }
+    if (typeof nextState.overlayOpacity === 'number') {
+      state.overlayOpacity = nextState.overlayOpacity;
+    }
+    if (typeof nextState.overlayColor === 'string') {
+      state.overlayColor = nextState.overlayColor;
+    }
+
+    if (Array.isArray(state.dhikrs)) {
+      const chipEntry = state.dhikrs.find((d) => d.id === dhikrId);
+      if (chipEntry) chipEntry.todayCount = effectiveCount;
+    }
+    if (!state.history) state.history = {};
+    if (!state.history[todayKey]) state.history[todayKey] = {};
+    state.history[todayKey][dhikrId] = effectiveCount;
+
+    if (todayKey) {
+      if (prevToday && prevToday !== todayKey && selectedDateKey === prevToday) {
+        const [y, m] = todayKey.split('-').map(Number);
+        viewYear = y;
+        viewMonth = (m || 1) - 1;
+        selectedDateKey = todayKey;
+      }
+      lastKnownTodayKey = todayKey;
+    }
+
+    patchHero();
+    patchDhikrGridCountsAndSelection();
+    patchAppearanceCard();
+    if (isNativeTasbeehAvailable()) {
+      patchPermissions();
+    }
+    patchTodayCalendarCellFast(todayKey, effectiveTotal);
+    scheduleCalendarCoalescedPatch();
+    scheduleSaveCachedTasbeehState();
+    return;
+  }
+
   state = nextState;
+  lastMemoryState = nextState;
 
   if (nextState.todayKey) {
     // Auto-follow midnight rollover if user was viewing the previous "today"
@@ -124,6 +350,7 @@ function applyState(nextState) {
   }
 
   patchUI();
+  scheduleSaveCachedTasbeehState();
 }
 
 export async function render(container) {
@@ -131,14 +358,27 @@ export async function render(container) {
   isMounted = true;
   rootContainer = container;
   permsExpandedManually = false;
+  lastPermsSignature = null;
 
   const now = new Date();
   viewYear = now.getFullYear();
   viewMonth = now.getMonth();
   selectedDateKey = formatDateKey(viewYear, viewMonth, now.getDate());
 
-  state = await getTasbeehState();
-  if (!isMounted) return;
+  // Render immediately from localStorage cache on Frame 0 (zero blank screen wait!)
+  const cached = loadCachedTasbeehState();
+  state = cached || {
+    active: false,
+    todayKey: selectedDateKey,
+    selectedDhikrId: 'istighfar',
+    selectedLabelAr: 'أستغفر الله',
+    selectedLabelEn: 'Astaghfirullah',
+    todayCount: 0,
+    todayTotal: 0,
+    dhikrs: [],
+    history: {},
+    labelsArchive: {},
+  };
   if (state?.todayKey) {
     lastKnownTodayKey = state.todayKey;
     selectedDateKey = state.todayKey;
@@ -146,21 +386,40 @@ export async function render(container) {
     viewYear = y;
     viewMonth = (m || 1) - 1;
   }
-
   renderShell();
   patchUI();
 
-  unsubscribeNative = await subscribeTasbeehChanges((newState) => {
-    applyState(newState);
+  // Subscribe & sync live native state concurrently (guard against rapid re-mount listener leaks!)
+  const prevUnsub = unsubscribeNative;
+  unsubscribeNative = null;
+  if (typeof prevUnsub === 'function') {
+    try { prevUnsub(); } catch {}
+  }
+  const myMountToken = Symbol('tasbeehMount');
+  container._tasbeehMountToken = myMountToken;
+  subscribeTasbeehChanges((newState) => {
+    if (isMounted && container._tasbeehMountToken === myMountToken) applyState(newState);
+  }).then((unsub) => {
+    if (isMounted && container._tasbeehMountToken === myMountToken) {
+      unsubscribeNative = unsub;
+    } else if (typeof unsub === 'function') {
+      unsub();
+    }
   });
 
   visibilityRefreshHandler = async () => {
     if (!isMounted || document.visibilityState === 'hidden') return;
-    const fresh = await getTasbeehState();
-    applyState(fresh);
+    const latest = await getTasbeehState();
+    applyState(latest);
   };
   document.addEventListener('visibilitychange', visibilityRefreshHandler);
   window.addEventListener('focus', visibilityRefreshHandler);
+
+  getTasbeehState()
+    .then((fresh) => {
+      if (isMounted && fresh) applyState(fresh);
+    })
+    .catch(() => {});
 }
 
 /**
@@ -174,10 +433,7 @@ function renderShell() {
   rootContainer.innerHTML = `
     <div class="page page--tasbeeh fade-in">
       <div class="page-header page-header--spread">
-        <div>
-          <h2 class="page-title">${t('tasbeeh_title')}</h2>
-          <p class="tasbeeh-page-sub">${t('tasbeeh_subtitle')}</p>
-        </div>
+        <h2 class="page-title">${t('tasbeeh_title')}</h2>
         ${
           isNative
             ? `<button type="button" id="tasbeeh-pin-widget" class="header-action-pill">📌 ${t('tasbeeh_add_widget')}</button>`
@@ -227,12 +483,10 @@ function renderShell() {
           <div class="tasbeeh-hero__subactions">
             <button type="button" id="tasbeeh-manual-inc" class="btn btn--secondary tasbeeh-subbtn">+${formatNum(1)} ${t('tasbeeh_tap_plus')}</button>
             <button type="button" id="tasbeeh-reset-current" class="btn btn--secondary tasbeeh-subbtn tasbeeh-reset-btn" aria-label="${t('tasbeeh_reset_today')}">
-              ↺ ${t('tasbeeh_reset_today')}
+              ${t('tasbeeh_reset_today')}
             </button>
           </div>
         </div>
-
-        <p class="tasbeeh-screenoff-note">${t('tasbeeh_screen_off_note')}</p>
       </section>
 
       <!-- ✦ Dhikr Selector & Custom Dhikr (input stays mounted forever!) ✦ -->
@@ -255,6 +509,108 @@ function renderShell() {
         </form>
       </section>
 
+      <!-- ✦ Floating Notch Appearance Card ✦ -->
+      <section class="tasbeeh-section glass-card tasbeeh-appearance-card" id="tasbeeh-appearance-card">
+        <div class="tasbeeh-section__head">
+          <h3 class="tasbeeh-section__title">${t('tasbeeh_notch_customize_title')}</h3>
+        </div>
+
+        <div class="tasbeeh-appearance-group">
+          <span class="tasbeeh-appearance-label">${t('tasbeeh_notch_shape')}</span>
+          <div class="tasbeeh-style-grid" id="tasbeeh-style-grid">
+            ${NOTCH_STYLES.map(
+              (s) => `
+              <button type="button" class="tasbeeh-style-option" data-notch-style="${s.id}">
+                <span class="tasbeeh-style-preview">${s.svg}</span>
+                <span class="tasbeeh-style-name">${t(s.labelKey)}</span>
+              </button>
+            `
+            ).join('')}
+          </div>
+        </div>
+
+        <div class="tasbeeh-appearance-group">
+          <span class="tasbeeh-appearance-label">${t('tasbeeh_notch_color')}</span>
+          <div class="tasbeeh-color-row" id="tasbeeh-color-row">
+            ${NOTCH_COLOR_PRESETS.map(
+              (hex) => `
+              <button
+                type="button"
+                class="tasbeeh-color-swatch"
+                data-notch-color="${hex}"
+                style="background:${hex}"
+                aria-label="${hex}"
+              ></button>
+            `
+            ).join('')}
+            <button
+              type="button"
+              id="tasbeeh-custom-color-toggle"
+              class="tasbeeh-color-custom"
+              aria-label="${t('tasbeeh_notch_custom_color')}"
+              title="${t('tasbeeh_notch_custom_color')}"
+            >
+              <span>+</span>
+            </button>
+          </div>
+          <div class="tasbeeh-custom-palette" id="tasbeeh-custom-palette" hidden>
+            <div class="tasbeeh-custom-palette__grid">
+              ${NOTCH_EXTENDED_COLORS.map(
+                (hex) => `
+                <button
+                  type="button"
+                  class="tasbeeh-color-swatch tasbeeh-color-swatch--sm"
+                  data-notch-color="${hex}"
+                  style="background:${hex}"
+                  aria-label="${hex}"
+                ></button>
+              `
+              ).join('')}
+            </div>
+            <div class="tasbeeh-custom-palette__sliders">
+              <div class="tasbeeh-palette-preview-row">
+                <span class="tasbeeh-palette-dot" id="tasbeeh-palette-dot"></span>
+                <code class="tasbeeh-palette-hex" id="tasbeeh-palette-hex" dir="ltr">#000000</code>
+              </div>
+              <input
+                type="range"
+                id="tasbeeh-hue-slider"
+                class="tasbeeh-hue-slider"
+                min="0"
+                max="359"
+                step="1"
+                value="210"
+              />
+              <input
+                type="range"
+                id="tasbeeh-light-slider"
+                class="tasbeeh-light-slider"
+                min="6"
+                max="92"
+                step="1"
+                value="16"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div class="tasbeeh-appearance-group">
+          <div class="tasbeeh-opacity-head">
+            <span class="tasbeeh-appearance-label">${t('tasbeeh_notch_opacity')}</span>
+            <strong class="tasbeeh-opacity-val" id="tasbeeh-opacity-val" dir="ltr">100%</strong>
+          </div>
+          <input
+            type="range"
+            id="tasbeeh-opacity-slider"
+            class="tasbeeh-opacity-slider"
+            min="25"
+            max="100"
+            step="1"
+            value="100"
+          />
+        </div>
+      </section>
+
       <!-- ✦ Android Setup Card (auto-collapses when all 3 granted) ✦ -->
       ${isNative ? '<div id="tasbeeh-perms-host"></div>' : ''}
 
@@ -268,6 +624,11 @@ function renderShell() {
 
 function bindStaticEvents() {
   document.getElementById('tasbeeh-toggle-mode')?.addEventListener('click', async () => {
+    // Instant 0ms optimistic flip while native launches overlay & service
+    if (state) {
+      state.active = !state.active;
+      patchHero();
+    }
     const updated = await toggleTasbeehMode();
     applyState(updated);
   });
@@ -275,10 +636,30 @@ function bindStaticEvents() {
   const handleManualInc = async () => {
     const ringBtn = document.getElementById('tasbeeh-ring-btn');
     if (ringBtn) {
-      ringBtn.classList.remove('pulse');
-      void ringBtn.offsetWidth;
       ringBtn.classList.add('pulse');
-      setTimeout(() => ringBtn.classList.remove('pulse'), 180);
+      if (pulseResetTimer) clearTimeout(pulseResetTimer);
+      pulseResetTimer = setTimeout(() => {
+        pulseResetTimer = null;
+        ringBtn.classList.remove('pulse');
+      }, 95);
+    }
+    // Instant 0ms optimistic increment with zero layout reflow
+    if (state) {
+      const todayKey = state.todayKey || lastKnownTodayKey;
+      const dhikrId = state.selectedDhikrId;
+      state.todayCount = Math.max(0, Number(state.todayCount) || 0) + 1;
+      state.todayTotal = Math.max(0, Number(state.todayTotal) || 0) + 1;
+      const chipEntry = state.dhikrs?.find((d) => d.id === dhikrId);
+      if (chipEntry) chipEntry.todayCount = state.todayCount;
+      if (todayKey && dhikrId) {
+        if (!state.history) state.history = {};
+        if (!state.history[todayKey]) state.history[todayKey] = {};
+        state.history[todayKey][dhikrId] = state.todayCount;
+      }
+      patchHero();
+      patchDhikrGridCountsAndSelection();
+      patchTodayCalendarCellFast(todayKey, state.todayTotal);
+      scheduleCalendarCoalescedPatch();
     }
     const updated = await incrementTasbeehManual();
     applyState(updated);
@@ -350,6 +731,100 @@ function bindStaticEvents() {
     const updated = await addCustomDhikr(val);
     applyState(updated);
   });
+
+  // Delegated click handler on Notch Appearance style buttons
+  document.getElementById('tasbeeh-style-grid')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-notch-style]');
+    if (!btn) return;
+    const style = btn.dataset.notchStyle;
+    if (!style) return;
+    if (state) {
+      state.overlayStyle = style;
+      patchAppearanceCard();
+    }
+    const updated = await setTasbeehOverlayAppearance({ style });
+    applyState(updated);
+  });
+
+  // Delegated click handler on Color preset & extended swatches
+  document.getElementById('tasbeeh-appearance-card')?.addEventListener('click', async (e) => {
+    const toggleBtn = e.target.closest('#tasbeeh-custom-color-toggle');
+    if (toggleBtn) {
+      customPaletteOpen = !customPaletteOpen;
+      patchAppearanceCard();
+      return;
+    }
+    const swatch = e.target.closest('[data-notch-color]');
+    if (!swatch) return;
+    const color = swatch.dataset.notchColor;
+    if (!color) return;
+    if (state) {
+      state.overlayColor = color;
+      patchAppearanceCard();
+    }
+    const updated = await setTasbeehOverlayAppearance({ color });
+    applyState(updated);
+  });
+
+  // Custom in-app Hue & Brightness sliders (zero native WebView color-dialog glitches)
+  const hueSlider = document.getElementById('tasbeeh-hue-slider');
+  const lightSlider = document.getElementById('tasbeeh-light-slider');
+  const syncCustomHsl = (immediate) => {
+    const h = Number(hueSlider?.value) || 0;
+    const l = Number(lightSlider?.value) || 16;
+    const s = l <= 8 ? 30 : l >= 88 ? 25 : 78;
+    const color = hslToHex(h, s, l);
+    if (state) state.overlayColor = color;
+    patchAppearanceCard(true);
+    if (immediate) {
+      if (colorSyncTimer) {
+        clearTimeout(colorSyncTimer);
+        colorSyncTimer = null;
+      }
+      setTasbeehOverlayAppearance({ color });
+      return;
+    }
+    if (!colorSyncTimer) {
+      colorSyncTimer = setTimeout(() => {
+        colorSyncTimer = null;
+        if (state) {
+          setTasbeehOverlayAppearance({ color: state.overlayColor });
+        }
+      }, 45);
+    }
+  };
+  hueSlider?.addEventListener('input', () => syncCustomHsl(false));
+  hueSlider?.addEventListener('change', () => syncCustomHsl(true));
+  lightSlider?.addEventListener('input', () => syncCustomHsl(false));
+  lightSlider?.addEventListener('change', () => syncCustomHsl(true));
+
+  // Live Opacity slider (throttled live update during drag + final commit)
+  const opacitySlider = document.getElementById('tasbeeh-opacity-slider');
+  const sendOpacity = (pctVal, immediate) => {
+    const clampedPct = Math.max(25, Math.min(100, Number(pctVal) || 100));
+    const opacity = clampedPct / 100;
+    if (state) state.overlayOpacity = opacity;
+    const valEl = document.getElementById('tasbeeh-opacity-val');
+    if (valEl) valEl.textContent = `${Math.round(clampedPct)}%`;
+    if (immediate) {
+      if (opacitySyncTimer) {
+        clearTimeout(opacitySyncTimer);
+        opacitySyncTimer = null;
+      }
+      setTasbeehOverlayAppearance({ opacity });
+      return;
+    }
+    if (!opacitySyncTimer) {
+      opacitySyncTimer = setTimeout(() => {
+        opacitySyncTimer = null;
+        if (state) {
+          setTasbeehOverlayAppearance({ opacity: state.overlayOpacity });
+        }
+      }, 35);
+    }
+  };
+  opacitySlider?.addEventListener('input', (e) => sendOpacity(e.target.value, false));
+  opacitySlider?.addEventListener('change', (e) => sendOpacity(e.target.value, true));
 
   // Delegated click handler on Permissions host
   document.getElementById('tasbeeh-perms-host')?.addEventListener('click', async (e) => {
@@ -432,10 +907,60 @@ function patchUI() {
   if (!isMounted || !state) return;
   patchHero();
   patchDhikrGrid();
+  patchAppearanceCard();
   if (isNativeTasbeehAvailable()) {
     patchPermissions();
   }
   patchCalendar();
+}
+
+function patchAppearanceCard(fromSlider = false) {
+  const activeStyle = state?.overlayStyle || 'edge_notch';
+  const activeColor = String(state?.overlayColor || '#000000').toUpperCase();
+  const activeOpacity = typeof state?.overlayOpacity === 'number' ? state.overlayOpacity : 1;
+  const pct = Math.round(Math.max(0.25, Math.min(1, activeOpacity)) * 100);
+
+  document.querySelectorAll('#tasbeeh-style-grid [data-notch-style]').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.notchStyle === activeStyle);
+    const preview = btn.querySelector('.tasbeeh-style-preview');
+    if (preview) preview.style.color = activeColor;
+  });
+
+  document.querySelectorAll('#tasbeeh-appearance-card [data-notch-color]').forEach((sw) => {
+    sw.classList.toggle('is-active', String(sw.dataset.notchColor).toUpperCase() === activeColor);
+  });
+
+  const palettePanel = document.getElementById('tasbeeh-custom-palette');
+  if (palettePanel) {
+    palettePanel.hidden = !customPaletteOpen;
+  }
+  const toggleBtn = document.getElementById('tasbeeh-custom-color-toggle');
+  if (toggleBtn) {
+    toggleBtn.classList.toggle('is-open', customPaletteOpen);
+  }
+  const dot = document.getElementById('tasbeeh-palette-dot');
+  if (dot) dot.style.background = activeColor;
+  const hexEl = document.getElementById('tasbeeh-palette-hex');
+  if (hexEl) hexEl.textContent = activeColor;
+
+  if (!fromSlider) {
+    const hsl = hexToHsl(activeColor);
+    const hueSlider = document.getElementById('tasbeeh-hue-slider');
+    const lightSlider = document.getElementById('tasbeeh-light-slider');
+    if (hueSlider && document.activeElement !== hueSlider) {
+      hueSlider.value = String(hsl.h);
+    }
+    if (lightSlider && document.activeElement !== lightSlider) {
+      lightSlider.value = String(Math.max(6, Math.min(92, hsl.l)));
+    }
+  }
+
+  const slider = document.getElementById('tasbeeh-opacity-slider');
+  if (slider && document.activeElement !== slider) {
+    slider.value = String(pct);
+  }
+  const valEl = document.getElementById('tasbeeh-opacity-val');
+  if (valEl) valEl.textContent = `${pct}%`;
 }
 
 function patchHero() {
@@ -463,7 +988,7 @@ function patchHero() {
   if (dhikrEl) dhikrEl.textContent = selectedLabel || '';
 
   const countEl = document.getElementById('tasbeeh-hero-count');
-  if (countEl) countEl.textContent = formatNum(count);
+  if (countEl) countEl.textContent = String(count);
 
   const ringEl = document.getElementById('tasbeeh-ring-progress');
   if (ringEl) ringEl.setAttribute('stroke-dashoffset', computeStrokeOffset(mod100));
@@ -510,12 +1035,58 @@ function patchDhikrGrid() {
     .join('');
 }
 
+function patchDhikrGridCountsAndSelection() {
+  const grid = document.getElementById('tasbeeh-dhikr-grid');
+  if (!grid || !grid.children.length) {
+    patchDhikrGrid();
+    return;
+  }
+  const selectedId = state?.selectedDhikrId;
+  for (const chip of grid.children) {
+    const id = chip.dataset?.dhikrId;
+    if (!id) continue;
+    chip.classList.toggle('tasbeeh-dhikr-chip--selected', id === selectedId);
+    const entry = state.dhikrs?.find((d) => d.id === id);
+    if (entry) {
+      const countEl = chip.querySelector('.tasbeeh-dhikr-chip__count');
+      if (countEl) countEl.textContent = formatNum(Math.max(0, Number(entry.todayCount) || 0));
+    }
+  }
+}
+
+function patchTodayCalendarCellFast(todayKey, todayTotal) {
+  if (!todayKey) return;
+  const cell = document.querySelector(`.cal-cell[data-cal-date="${todayKey}"]`);
+  if (!cell) return;
+  cell.classList.toggle('cal-cell--has-data', todayTotal > 0);
+  const badge = cell.querySelector('.cal-cell__badge');
+  const compactTotal = todayTotal >= 1000 ? `${(todayTotal / 1000).toFixed(1)}k` : formatNum(todayTotal);
+  if (badge) {
+    if (todayTotal > 0) {
+      badge.textContent = compactTotal;
+    } else {
+      badge.outerHTML = '<span class="cal-cell__dot"></span>';
+    }
+  } else if (todayTotal > 0) {
+    const dot = cell.querySelector('.cal-cell__dot');
+    if (dot) {
+      dot.outerHTML = `<span class="cal-cell__badge" dir="ltr">${compactTotal}</span>`;
+    }
+  }
+}
+
 function patchPermissions() {
   const host = document.getElementById('tasbeeh-perms-host');
   if (!host) return;
 
+  const sig = `${Boolean(state.overlayGranted)}_${Boolean(state.notificationsGranted)}_${permsExpandedManually}`;
+  if (sig === lastPermsSignature && host.children.length > 0) {
+    return;
+  }
+  lastPermsSignature = sig;
+
   const allPermsReady =
-    Boolean(state.overlayGranted) && Boolean(state.accessibilityGranted) && Boolean(state.notificationsGranted);
+    Boolean(state.overlayGranted) && Boolean(state.notificationsGranted);
 
   if (allPermsReady && !permsExpandedManually) {
     host.innerHTML = `
@@ -548,18 +1119,6 @@ function patchPermissions() {
             state.overlayGranted
               ? `<span class="tasbeeh-perm-badge tasbeeh-perm-badge--ok">${t('tasbeeh_perm_granted')}</span>`
               : `<button type="button" id="perm-btn-overlay" class="header-action-pill">${t('tasbeeh_perm_enable')}</button>`
-          }
-        </div>
-
-        <div class="tasbeeh-perm-row">
-          <div class="tasbeeh-perm-info">
-            <div class="tasbeeh-perm-name">${t('tasbeeh_perm_a11y')}</div>
-            <div class="tasbeeh-perm-desc">${t('tasbeeh_perm_a11y_desc')}</div>
-          </div>
-          ${
-            state.accessibilityGranted
-              ? `<span class="tasbeeh-perm-badge tasbeeh-perm-badge--ok">${t('tasbeeh_perm_granted')}</span>`
-              : `<button type="button" id="perm-btn-a11y" class="header-action-pill">${t('tasbeeh_perm_enable')}</button>`
           }
         </div>
 
@@ -641,7 +1200,7 @@ function patchCalendar() {
   host.innerHTML = `
     <section class="tasbeeh-section glass-card">
       <div class="tasbeeh-section__head">
-        <h3 class="tasbeeh-section__title">📅 ${t('tasbeeh_calendar_title')}</h3>
+        <h3 class="tasbeeh-section__title"><svg class="inline-svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> ${t('tasbeeh_calendar_title')}</h3>
         <div class="cal-month-stats">
           <span>${t('tasbeeh_calendar_active_days')}: <strong>${formatNum(activeDays)}</strong></span>
           <span>•</span>
@@ -701,10 +1260,44 @@ function patchCalendar() {
   `;
 }
 
+export function activate() {
+  if (!isMounted) return;
+  getTasbeehState()
+    .then((fresh) => {
+      if (isMounted && fresh) applyState(fresh);
+    })
+    .catch(() => {});
+}
+
+export function deactivate() {
+  clearResetConfirm();
+}
+
 export function cleanup() {
   isMounted = false;
   rootContainer = null;
+  lastPermsSignature = null;
   clearResetConfirm();
+  if (calendarSyncTimer) {
+    clearTimeout(calendarSyncTimer);
+    calendarSyncTimer = null;
+  }
+  if (cacheSaveTimer) {
+    clearTimeout(cacheSaveTimer);
+    cacheSaveTimer = null;
+  }
+  if (pulseResetTimer) {
+    clearTimeout(pulseResetTimer);
+    pulseResetTimer = null;
+  }
+  if (opacitySyncTimer) {
+    clearTimeout(opacitySyncTimer);
+    opacitySyncTimer = null;
+  }
+  if (colorSyncTimer) {
+    clearTimeout(colorSyncTimer);
+    colorSyncTimer = null;
+  }
   if (unsubscribeNative) {
     unsubscribeNative();
     unsubscribeNative = null;

@@ -5,8 +5,10 @@
  */
 
 const PREFIX = 'deen-';
+const memCache = new Map();
 
 export function save(key, value) {
+  memCache.set(key, value);
   try {
     localStorage.setItem(PREFIX + key, JSON.stringify(value));
   } catch (e) {
@@ -15,15 +17,26 @@ export function save(key, value) {
 }
 
 export function load(key, defaultValue = null) {
+  if (memCache.has(key)) {
+    const cached = memCache.get(key);
+    return cached !== undefined ? cached : defaultValue;
+  }
   try {
     const item = localStorage.getItem(PREFIX + key);
-    return item ? JSON.parse(item) : defaultValue;
+    if (item === null) {
+      memCache.set(key, undefined);
+      return defaultValue;
+    }
+    const parsed = JSON.parse(item);
+    memCache.set(key, parsed);
+    return parsed;
   } catch {
     return defaultValue;
   }
 }
 
 export function remove(key) {
+  memCache.set(key, undefined);
   try {
     localStorage.removeItem(PREFIX + key);
   } catch {
@@ -31,8 +44,47 @@ export function remove(key) {
   }
 }
 
-export function saveLastRead(surahNumber, surahName, ayahNumber = null, ayahText = null, pageNumber = null) {
+export function saveLastRead(
+  surahNumber,
+  surahName,
+  ayahNumber = null,
+  ayahText = null,
+  pageNumber = null,
+  isManual = false
+) {
   save('last-read', {
+    surahNumber,
+    surahName,
+    ayahNumber,
+    ayahText,
+    pageNumber,
+    isManual: Boolean(isManual),
+    timestamp: Date.now(),
+  });
+  if (Number.isFinite(pageNumber) && pageNumber >= 1 && pageNumber <= 604) {
+    advanceKhatmahPage(pageNumber);
+  }
+}
+
+export function getLastRead() {
+  return load('last-read', null);
+}
+
+function syncBookmarksToNativeWidget(bookmarks) {
+  try {
+    window.Capacitor?.Plugins?.DeenSystem?.syncWidgetBookmarks?.({
+      bookmarks: Array.isArray(bookmarks) ? bookmarks : [],
+    })?.catch?.(() => {});
+  } catch {
+    // Ignore on web
+  }
+}
+
+export function addBookmark(surahNumber, surahName, ayahNumber, ayahText, pageNumber = null) {
+  const bookmarks = load('bookmarks', []).filter(
+    (b) => !(b.surahNumber === surahNumber && b.ayahNumber === ayahNumber)
+  );
+  bookmarks.unshift({
     surahNumber,
     surahName,
     ayahNumber,
@@ -40,23 +92,19 @@ export function saveLastRead(surahNumber, surahName, ayahNumber = null, ayahText
     pageNumber,
     timestamp: Date.now(),
   });
+  save('bookmarks', bookmarks);
+  syncBookmarksToNativeWidget(bookmarks);
+  return bookmarks;
 }
 
-export function getLastRead() {
-  return load('last-read', null);
-}
-
-export function addBookmark(surahNumber, surahName, ayahNumber, ayahText) {
+export function isBookmarked(surahNumber, ayahNumber) {
   const bookmarks = load('bookmarks', []);
-  const exists = bookmarks.some((b) => b.surahNumber === surahNumber && b.ayahNumber === ayahNumber);
-  if (!exists) {
-    bookmarks.push({ surahNumber, surahName, ayahNumber, ayahText, timestamp: Date.now() });
-    save('bookmarks', bookmarks);
-  }
+  return bookmarks.some((b) => b.surahNumber === surahNumber && b.ayahNumber === ayahNumber);
 }
 
 export function getBookmarks() {
-  return load('bookmarks', []);
+  const list = load('bookmarks', []);
+  return Array.isArray(list) ? [...list].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)) : [];
 }
 
 export function removeBookmark(surahNumber, ayahNumber) {
@@ -64,6 +112,8 @@ export function removeBookmark(surahNumber, ayahNumber) {
     (b) => !(b.surahNumber === surahNumber && b.ayahNumber === ayahNumber)
   );
   save('bookmarks', bookmarks);
+  syncBookmarksToNativeWidget(bookmarks);
+  return bookmarks;
 }
 
 export function setReciter(reciterId) {
@@ -180,6 +230,14 @@ export function setPrayerNotificationsEnabled(enabled) {
   save('prayer-notifications-enabled', Boolean(enabled));
 }
 
+export function getAdhanVoice() {
+  return load('adhan-voice', 'adhan_nafees') || 'adhan_nafees';
+}
+
+export function setAdhanVoice(adhanId) {
+  save('adhan-voice', adhanId || 'adhan_nafees');
+}
+
 // ─── Azkar Daily Progress Persistence ─────────────────────────
 
 function getTodayKey() {
@@ -204,4 +262,385 @@ export function saveAzkarProgress(categoryId, counts) {
 
 export function resetAzkarProgress(categoryId) {
   remove(`azkar-progress-${categoryId}`);
+}
+
+// ─── Khatmah Plan & Daily Wird ─────────────────────────────────
+
+export function getKhatmahPlan() {
+  const plan = load('khatmah-plan', null);
+  if (!plan || !plan.active) return null;
+  return {
+    active: true,
+    totalDays: Math.max(1, Math.min(365, parseInt(plan.totalDays, 10) || 30)),
+    startDate: plan.startDate || getTodayKey(),
+    currentPage: Math.max(1, Math.min(604, parseInt(plan.currentPage, 10) || 1)),
+    pagesCompleted: Math.max(0, Math.min(604, parseInt(plan.pagesCompleted, 10) || 0)),
+    reminderEnabled: Boolean(plan.reminderEnabled),
+    reminderTime: typeof plan.reminderTime === 'string' && /^\d{2}:\d{2}$/.test(plan.reminderTime)
+      ? plan.reminderTime
+      : '21:00',
+  };
+}
+
+export function saveKhatmahPlan({ totalDays = 30, currentPage = 1, reminderEnabled = false, reminderTime = '21:00', keepStart = false } = {}) {
+  const existing = getKhatmahPlan();
+  const safePage = Math.max(1, Math.min(604, parseInt(currentPage, 10) || 1));
+  const safeDays = Math.max(1, Math.min(365, parseInt(totalDays, 10) || 30));
+  const plan = {
+    active: true,
+    totalDays: safeDays,
+    startDate: keepStart && existing?.startDate ? existing.startDate : getTodayKey(),
+    currentPage: safePage,
+    pagesCompleted: Math.max(0, safePage - 1),
+    reminderEnabled: Boolean(reminderEnabled),
+    reminderTime: /^\d{2}:\d{2}$/.test(String(reminderTime)) ? String(reminderTime) : '21:00',
+  };
+  save('khatmah-plan', plan);
+  return plan;
+}
+
+export function clearKhatmahPlan() {
+  remove('khatmah-plan');
+}
+
+export function advanceKhatmahPage(pageNumber) {
+  const plan = getKhatmahPlan();
+  if (!plan) return;
+  const p = Math.max(1, Math.min(604, parseInt(pageNumber, 10) || 1));
+  if (p > plan.currentPage || p === 604) {
+    plan.currentPage = p;
+    plan.pagesCompleted = p === 604 ? 604 : Math.max(plan.pagesCompleted, p - 1);
+    save('khatmah-plan', plan);
+  }
+}
+
+export function getKhatmahDayRange(dayNumber, totalDays) {
+  const safeTotal = Math.max(1, Math.min(365, parseInt(totalDays, 10) || 30));
+  const safeDay = Math.max(1, Math.min(safeTotal, parseInt(dayNumber, 10) || 1));
+  const startPage = Math.min(604, Math.floor(((safeDay - 1) * 604) / safeTotal) + 1);
+  const endPage = safeDay === safeTotal ? 604 : Math.min(604, Math.max(startPage, Math.floor((safeDay * 604) / safeTotal)));
+  return { startPage, endPage };
+}
+
+export function getKhatmahTodaySummary(plan = getKhatmahPlan()) {
+  if (!plan) return null;
+  const pagesPerDay = Math.max(1, Math.round(604 / plan.totalDays));
+  const [sy, sm, sd] = (plan.startDate || getTodayKey()).split('-').map(Number);
+  const startMs = new Date(sy || 2026, (sm || 1) - 1, sd || 1).getTime();
+  const now = new Date();
+  const todayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const rawDay = Math.max(1, Math.floor((todayMs - startMs) / 86400000) + 1);
+  const dayNumber = Math.min(plan.totalDays, rawDay);
+  const { startPage: targetStartPage, endPage: targetEndPage } = getKhatmahDayRange(dayNumber, plan.totalDays);
+  const remainingToday = Math.max(0, targetEndPage - plan.pagesCompleted);
+  const pct = Math.min(100, Math.round((plan.pagesCompleted / 604) * 100));
+  return {
+    pagesPerDay,
+    dayNumber,
+    totalDays: plan.totalDays,
+    targetStartPage,
+    targetEndPage,
+    currentPage: plan.currentPage,
+    pagesCompleted: plan.pagesCompleted,
+    remainingToday,
+    pct,
+    todayDone: remainingToday === 0,
+    khatmahDone: plan.pagesCompleted >= 604,
+  };
+}
+
+// ─── Daily 5-Prayer Tracker ────────────────────────────────────
+
+export const OBLIGATORY_PRAYERS = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
+
+export function getPrayerLogAll() {
+  const all = load('prayer-tracker-log', null);
+  return all && typeof all === 'object' ? all : {};
+}
+
+export function getPrayerLogForDate(dateKey = getTodayKey()) {
+  const all = getPrayerLogAll();
+  const day = all[dateKey];
+  return day && typeof day === 'object' ? day : {};
+}
+
+export function isPrayerLoggedToday(prayerName) {
+  return Boolean(getPrayerLogForDate(getTodayKey())[prayerName]);
+}
+
+export function togglePrayerLogged(prayerName, dateKey = getTodayKey()) {
+  if (!OBLIGATORY_PRAYERS.includes(prayerName)) return false;
+  const all = { ...getPrayerLogAll() };
+  const day = { ...(all[dateKey] || {}) };
+  const next = !day[prayerName];
+  if (next) day[prayerName] = true;
+  else delete day[prayerName];
+  all[dateKey] = day;
+  const keys = Object.keys(all).sort();
+  if (keys.length > 120) {
+    for (const oldKey of keys.slice(0, keys.length - 120)) {
+      delete all[oldKey];
+    }
+  }
+  const now = Date.now();
+  save('prayer-tracker-log', all);
+  save('prayer-tracker-updated-at', now);
+  pushPrayerLogToNative(all, now);
+  return next;
+}
+
+export function pushPrayerLogToNative(logObj = getPrayerLogAll(), updatedAt = load('prayer-tracker-updated-at', 0)) {
+  try {
+    const plugin = window?.Capacitor?.Plugins?.DeenSystem;
+    if (plugin?.syncPrayerLog) {
+      plugin
+        .syncPrayerLog({
+          logJson: JSON.stringify(logObj || {}),
+          updatedAt: Number(updatedAt) || Date.now(),
+        })
+        .catch(() => {});
+    }
+  } catch {}
+}
+
+/**
+ * Conflict-free two-way sync between WebView localStorage and Android Home Screen Widget.
+ * Returns true if local state was updated from Widget taps.
+ */
+export async function syncPrayerLogWithNative() {
+  try {
+    const plugin = window?.Capacitor?.Plugins?.DeenSystem;
+    if (!plugin?.getPrayerLog) return false;
+    const res = await plugin.getPrayerLog();
+    const nativeTs = Number(res?.updatedAt) || 0;
+    const localTs = Number(load('prayer-tracker-updated-at', 0)) || 0;
+    if (nativeTs > localTs && res?.logJson) {
+      const parsed = JSON.parse(res.logJson);
+      if (parsed && typeof parsed === 'object') {
+        save('prayer-tracker-log', parsed);
+        save('prayer-tracker-updated-at', nativeTs);
+        return true;
+      }
+    } else if (localTs > nativeTs) {
+      pushPrayerLogToNative(getPrayerLogAll(), localTs);
+    }
+  } catch {}
+  return false;
+}
+
+export function getPrayerRecentDays(days = 7) {
+  const all = getPrayerLogAll();
+  const out = [];
+  const now = new Date();
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const dayObj = all[key] || {};
+    let count = 0;
+    for (const p of OBLIGATORY_PRAYERS) {
+      if (dayObj[p]) count++;
+    }
+    out.push({ dateKey: key, date: d, count, isToday: i === 0 });
+  }
+  return out;
+}
+
+// ─── Sunnah & Nafl Reminder Toggles ────────────────────────────
+
+export function getSunnahReminders() {
+  const saved = load('sunnah-reminders', null);
+  return {
+    kahfFriday: saved?.kahfFriday !== undefined ? Boolean(saved.kahfFriday) : true,
+    fastingSunnah: Boolean(saved?.fastingSunnah),
+    duhaReminder: Boolean(saved?.duhaReminder),
+    qiyamReminder: Boolean(saved?.qiyamReminder),
+  };
+}
+
+export function setSunnahReminders(patch) {
+  const merged = { ...getSunnahReminders(), ...(patch || {}) };
+  save('sunnah-reminders', merged);
+  return merged;
+}
+
+// ─── Personal Duas (أدعيتي الخاصة) ─────────────────────────────
+
+export function getPersonalDuas() {
+  const list = load('personal-duas', null);
+  return Array.isArray(list) ? list : [];
+}
+
+export function addPersonalDua(text, count = 1, note = '') {
+  const cleanText = String(text || '').trim();
+  if (!cleanText) return getPersonalDuas();
+  const cleanNote = String(note || '').trim();
+  const safeCount = Math.max(1, Math.min(1000, parseInt(count, 10) || 1));
+  const list = [
+    {
+      id: `dua-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      text: cleanText,
+      count: safeCount,
+      note: cleanNote,
+      createdAt: Date.now(),
+    },
+    ...getPersonalDuas(),
+  ];
+  save('personal-duas', list);
+  return list;
+}
+
+export function removePersonalDua(duaId) {
+  const list = getPersonalDuas().filter((d) => d.id !== duaId);
+  save('personal-duas', list);
+  return list;
+}
+
+// ─── Prophets' Stories Progress ────────────────────────────────
+
+export function getReadStories() {
+  const list = load('stories-read', null);
+  return Array.isArray(list) ? list : [];
+}
+
+export function isStoryRead(storyId) {
+  return getReadStories().includes(storyId);
+}
+
+export function toggleStoryRead(storyId) {
+  const current = getReadStories();
+  const exists = current.includes(storyId);
+  const next = exists ? current.filter((id) => id !== storyId) : [...current, storyId];
+  save('stories-read', next);
+  return !exists;
+}
+
+export function markStoryRead(storyId) {
+  const current = getReadStories();
+  if (!current.includes(storyId)) {
+    save('stories-read', [...current, storyId]);
+  }
+}
+
+export function getLastReadStory() {
+  return load('stories-last', null);
+}
+
+export function saveLastReadStory(id, nameAr, titleAr) {
+  save('stories-last', { id, nameAr, titleAr, timestamp: Date.now() });
+}
+
+// ─── Prayer Time Calibration & Iqamah Delay ────────────────────
+
+export function getPrayerOffsetMinutes() {
+  const raw = load('prayer-offset-min', 0);
+  const num = parseInt(raw, 10);
+  if (!Number.isFinite(num)) return 0;
+  return Math.max(-15, Math.min(15, num));
+}
+
+export function setPrayerOffsetMinutes(minutes) {
+  const num = parseInt(minutes, 10);
+  const clamped = Number.isFinite(num) ? Math.max(-15, Math.min(15, num)) : 0;
+  save('prayer-offset-min', clamped);
+  return clamped;
+}
+
+export function getIqamahMode() {
+  const mode = load('iqamah-mode', 'standard');
+  return mode === 'fast' || mode === 'long' ? mode : 'standard';
+}
+
+export function setIqamahMode(mode) {
+  const valid = mode === 'fast' || mode === 'long' ? mode : 'standard';
+  save('iqamah-mode', valid);
+  return valid;
+}
+
+export function getIqamahDelayForPrayer(prayerKey, mode = getIqamahMode()) {
+  const custom = getPerPrayerIqamahMinutes(prayerKey);
+  if (custom !== null) return custom;
+  if (mode === 'fast') {
+    if (prayerKey === 'Fajr') return 15;
+    if (prayerKey === 'Maghrib') return 5;
+    return 10;
+  }
+  if (mode === 'long') {
+    if (prayerKey === 'Fajr') return 25;
+    if (prayerKey === 'Maghrib') return 10;
+    return 20;
+  }
+  if (prayerKey === 'Fajr') return 20;
+  if (prayerKey === 'Maghrib') return 10;
+  return 15;
+}
+
+export function getPerPrayerOffsets() {
+  const raw = load('prayer-per-offsets', null);
+  return raw && typeof raw === 'object' ? raw : {};
+}
+
+export function getPerPrayerOffset(prayerKey) {
+  const val = parseInt(getPerPrayerOffsets()[prayerKey], 10);
+  if (!Number.isFinite(val)) return 0;
+  return Math.max(-60, Math.min(60, val));
+}
+
+export function setPerPrayerOffset(prayerKey, deltaMinutes) {
+  const map = { ...getPerPrayerOffsets() };
+  const val = parseInt(deltaMinutes, 10);
+  const clamped = Number.isFinite(val) ? Math.max(-60, Math.min(60, val)) : 0;
+  if (clamped === 0) {
+    delete map[prayerKey];
+  } else {
+    map[prayerKey] = clamped;
+  }
+  save('prayer-per-offsets', map);
+  return clamped;
+}
+
+export function getEffectivePrayerOffset(prayerKey) {
+  return Math.max(-60, Math.min(60, getPrayerOffsetMinutes() + getPerPrayerOffset(prayerKey)));
+}
+
+export function getPerPrayerIqamah() {
+  const raw = load('prayer-per-iqamah', null);
+  return raw && typeof raw === 'object' ? raw : {};
+}
+
+export function getPerPrayerIqamahMinutes(prayerKey) {
+  const val = parseInt(getPerPrayerIqamah()[prayerKey], 10);
+  if (!Number.isFinite(val) || val <= 0) return null;
+  return Math.max(1, Math.min(60, val));
+}
+
+export function setPerPrayerIqamah(prayerKey, minutes) {
+  const map = { ...getPerPrayerIqamah() };
+  const val = minutes === null || minutes === undefined ? 0 : parseInt(minutes, 10);
+  if (!Number.isFinite(val) || val <= 0) {
+    delete map[prayerKey];
+    save('prayer-per-iqamah', map);
+    return null;
+  }
+  const clamped = Math.max(1, Math.min(60, val));
+  map[prayerKey] = clamped;
+  save('prayer-per-iqamah', map);
+  return clamped;
+}
+
+export function getManualCity() {
+  const raw = load('prayer-manual-city', null);
+  if (raw && typeof raw.lat === 'number' && typeof raw.lng === 'number') {
+    return raw;
+  }
+  return null;
+}
+
+export function setManualCity(cityObj) {
+  if (!cityObj || typeof cityObj.lat !== 'number' || typeof cityObj.lng !== 'number') return null;
+  save('prayer-manual-city', cityObj);
+  return cityObj;
+}
+
+export function clearManualCity() {
+  save('prayer-manual-city', null);
 }

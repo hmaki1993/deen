@@ -41,6 +41,18 @@ export function formatNum(num) {
 }
 
 /**
+ * Render an authentic ornate Islamic Rub-el-Hizb (8-pointed star) ayah medallion.
+ * Always uses Arabic-Indic numerals inside Quranic text for calligraphic harmony.
+ */
+export function renderAyahMedallion(ayahNumber, extraClass = '') {
+  const digitsStr = toArabicNum(ayahNumber);
+  const len = String(ayahNumber).length;
+  const sizeAttr = len >= 3 ? ' data-digits="3"' : len === 2 ? ' data-digits="2"' : '';
+  const cls = extraClass ? `ayah-medallion ${extraClass}` : 'ayah-medallion';
+  return `<span class="${cls}"${sizeAttr}><svg class="ayah-medallion__svg" viewBox="0 0 36 36" aria-hidden="true"><rect x="6" y="6" width="24" height="24" rx="3" fill="none" stroke="currentColor" stroke-width="1.35"/><rect x="6" y="6" width="24" height="24" rx="3" transform="rotate(45 18 18)" fill="none" stroke="currentColor" stroke-width="1.35"/><circle class="ayah-medallion__core" cx="18" cy="18" r="10.6" stroke="currentColor" stroke-width="1.05"/></svg><span class="ayah-medallion__num">${digitsStr}</span></span>`;
+}
+
+/**
  * Clean a time string for display.
  * Removes timezone abbreviations like "(EET)" from API responses.
  * @param {string} timeStr - Raw time string (e.g. "05:23 (EET)")
@@ -76,8 +88,9 @@ export function formatPrayerTimeDisplay(timeStr) {
  * @returns {number} Milliseconds until target time
  */
 export function getTimeDiff(timeStr) {
-  if (!timeStr || !timeStr.includes(':')) return 0;
-  const [hours, minutes] = timeStr.split(':').map(Number);
+  if (!timeStr || typeof timeStr !== 'string' || !timeStr.includes(':')) return 0;
+  const clean = formatTime(timeStr);
+  const [hours, minutes] = clean.split(':').map(Number);
   if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return 0;
   const now = new Date();
   const target = new Date();
