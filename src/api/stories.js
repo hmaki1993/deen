@@ -104,7 +104,7 @@ export const PROPHETS_INDEX = [
     summaryAr: 'البشارة الإلهية لإبراهيم وسارة على كبر، ومن نسله يعقوب والأسباط',
     summaryEn: 'Glad tidings to Ibrahim and Sarah in old age; forefather of Yaqub and the tribes',
     ululAzm: false,
-    audioIds: [1],
+    audioIds: [],
   },
   {
     id: 'yaqub',
@@ -114,7 +114,7 @@ export const PROPHETS_INDEX = [
     summaryAr: 'إسرائيل بن إسحاق، ضرب أروع مثال في الصبر الجميل وحسن الظن بالله',
     summaryEn: 'Israel son of Ishaq; exemplar of beautiful patience and unwavering trust in Allah',
     ululAzm: false,
-    audioIds: [17, 34, 36, 37],
+    audioIds: [34, 36, 37],
   },
   {
     id: 'yusuf',
@@ -164,7 +164,7 @@ export const PROPHETS_INDEX = [
     summaryAr: 'كليم الله وأكثر الأنبياء ذكراً في القرآن، واجه فرعون وأنقذ بني إسرائيل',
     summaryEn: 'Spoke directly with Allah; confronted Pharaoh and delivered the Children of Israel',
     ululAzm: true,
-    audioIds: [15, 4, 41, 42, 43, 44, 45],
+    audioIds: [15, 4, 18, 41, 42, 43, 44, 45],
   },
   {
     id: 'harun',
@@ -174,7 +174,7 @@ export const PROPHETS_INDEX = [
     summaryAr: 'أخو موسى ووزيره الفصيح، شدّ الله به أزر أخيه في دعوة فرعون',
     summaryEn: 'Eloquent brother and partner of Musa in his mission before Pharaoh',
     ululAzm: false,
-    audioIds: [15, 43, 44, 45],
+    audioIds: [43, 44, 45],
   },
   {
     id: 'dawud',
@@ -254,7 +254,7 @@ export const PROPHETS_INDEX = [
     summaryAr: 'كلمة الله وروحه، تكلم في المهد وأبرأ الأكمه والأبرص وأحيا الموتى بإذن الله',
     summaryEn: 'Word of Allah; spoke in the cradle and performed miracles by Allah’s permission',
     ululAzm: true,
-    audioIds: [11, 14],
+    audioIds: [14, 11],
   },
   {
     id: 'muhammad',
@@ -651,8 +651,19 @@ export async function loadProphetsAudio() {
     sheikh: String(ep.name || '').trim(),
     title: String(ep.qsa || '').trim(),
     url: encodeURI(String(ep.server || '').trim()),
+    prophetId: String(ep.prophetId || '').trim(),
   }));
   return audioListCache;
+}
+
+export function getProphetIdForEpisode(episode) {
+  if (!episode) return null;
+  if (episode.prophetId && PROPHETS_INDEX.some((p) => p.id === episode.prophetId)) {
+    return episode.prophetId;
+  }
+  const epId = Number(episode.id);
+  const found = PROPHETS_INDEX.find((p) => Array.isArray(p.audioIds) && p.audioIds.includes(epId));
+  return found ? found.id : null;
 }
 
 export function isAudioDownloaded(epId) {

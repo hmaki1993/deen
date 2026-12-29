@@ -1,14 +1,21 @@
 /**
  * دين (Deen) — Global Floating Sheikh Story Audio Bar
- * Mounted directly on document.body (outside CSS-contained tab panes)
- * so position: fixed stays anchored smoothly above the bottom navigation bar across all routes.
+ * True Apple Podcasts / Apple Music borderless iOS mini-player mounted on document.body.
+ * Tapping the track title/artwork navigates straight to that prophet's story & audio strip.
  */
 
-import { storyAudioPlayer, formatAudioClock } from '../api/stories.js';
+import { storyAudioPlayer, formatAudioClock, getProphetIdForEpisode } from '../api/stories.js';
 import { getLang } from '../i18n/index.js';
 
-const PLAY_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20"/></svg>';
-const PAUSE_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>';
+const PLAY_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6.5 4 20.5 12 6.5 20"/></svg>';
+const PAUSE_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4.5" width="4" height="15" rx="1.2"/><rect x="14" y="4.5" width="4" height="15" rx="1.2"/></svg>';
+const HEADPHONE_SVG = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>';
+
+function nextSvg(isAr) {
+  return isAr
+    ? '<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4.8" y="5" width="2.2" height="14" rx="1"/><polygon points="19 5 9 12 19 19"/></svg>'
+    : '<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="5 5 15 12 5 19"/><rect x="17" y="5" width="2.2" height="14" rx="1"/></svg>';
+}
 
 let barInitialized = false;
 
@@ -30,26 +37,23 @@ export function initStoryAudioBar() {
     bar.setAttribute('aria-label', isAr ? 'مشغل قصص الأنبياء الصوتي' : 'Prophet Stories Audio Player');
     bar.innerHTML = `
       <div class="story-mp3-bar__top">
-        <div class="story-mp3-bar__info">
-          <span class="story-mp3-bar__dot" id="global-story-mp3-dot" aria-hidden="true"></span>
+        <button type="button" id="global-story-mp3-open" class="story-mp3-bar__info" aria-label="${isAr ? 'فتح قصة النبي' : 'Open prophet story'}">
+          <span class="story-mp3-bar__art" id="global-story-mp3-dot" aria-hidden="true">${HEADPHONE_SVG}</span>
           <div class="story-mp3-bar__titles">
             <span class="story-mp3-bar__title" id="global-story-mp3-title"></span>
             <span class="story-mp3-bar__sub" id="global-story-mp3-sub"></span>
           </div>
-        </div>
+        </button>
         <div class="story-mp3-bar__controls">
-          <button type="button" id="global-story-mp3-prev" class="story-mp3-btn" aria-label="${isAr ? 'السابق' : 'Previous'}">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="${isAr ? 'M5 12l10-7v14zm11-7h2v14h-2z' : 'M6 5h2v14H6zm3 7l10-7v14z'}"/></svg>
-          </button>
           <button type="button" id="global-story-mp3-play" class="story-mp3-btn story-mp3-btn--main" aria-label="${isAr ? 'تشغيل / إيقاف' : 'Play / Pause'}">
             ${PAUSE_SVG}
           </button>
           <button type="button" id="global-story-mp3-next" class="story-mp3-btn" aria-label="${isAr ? 'التالي' : 'Next'}">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="${isAr ? 'M6 5h2v14H6zm3 7l10-7v14z' : 'M5 12l10-7v14zm11-7h2v14h-2z'}"/></svg>
+            ${nextSvg(isAr)}
           </button>
           <button type="button" id="global-story-mp3-speed" class="story-mp3-speed" aria-label="${isAr ? 'السرعة' : 'Speed'}">1×</button>
-          <button type="button" id="global-story-mp3-stop" class="story-mp3-btn" aria-label="${isAr ? 'إغلاق' : 'Close'}">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          <button type="button" id="global-story-mp3-stop" class="story-mp3-btn story-mp3-btn--close" aria-label="${isAr ? 'إغلاق' : 'Close'}">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
           </button>
         </div>
       </div>
@@ -108,8 +112,22 @@ export function initStoryAudioBar() {
   };
 
   const bindEvents = () => {
+    bar.querySelector('#global-story-mp3-open')?.addEventListener('click', () => {
+      const st = storyAudioPlayer.getState();
+      const prophetId = getProphetIdForEpisode(st.episode);
+      if (!prophetId) return;
+      const targetHash = `#/stories/${prophetId}`;
+      window.__deenFocusStoryAudio = true;
+      if (window.location.hash === targetHash) {
+        window.__deenFocusStoryAudio = false;
+        const slot = document.getElementById('story-sheikh-audio-slot');
+        slot?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else {
+        window.location.hash = targetHash;
+      }
+    });
+
     bar.querySelector('#global-story-mp3-play')?.addEventListener('click', () => storyAudioPlayer.toggle());
-    bar.querySelector('#global-story-mp3-prev')?.addEventListener('click', () => storyAudioPlayer.prev());
     bar.querySelector('#global-story-mp3-next')?.addEventListener('click', () => storyAudioPlayer.next());
     bar.querySelector('#global-story-mp3-speed')?.addEventListener('click', () => storyAudioPlayer.cycleSpeed());
     bar.querySelector('#global-story-mp3-stop')?.addEventListener('click', () => storyAudioPlayer.stop());

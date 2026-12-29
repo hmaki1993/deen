@@ -380,6 +380,12 @@ export async function render(container, storyId) {
         .map((id) => loadedAudio.find((ep) => ep.id === id))
         .filter(Boolean);
       renderSheikhStrip();
+      if (window.__deenFocusStoryAudio) {
+        window.__deenFocusStoryAudio = false;
+        requestAnimationFrame(() => {
+          audioSlot?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+      }
     }
 
     if (offlineStory) {
