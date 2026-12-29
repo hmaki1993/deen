@@ -311,17 +311,29 @@ function initApp() {
       }
       if (quranActive) {
         if (action === 'play') {
-          if (!audioPlayer.isPlaying) audioPlayer.togglePlayPause?.();
+          if (!audioPlayer.isPlaying) audioPlayer.togglePlay?.();
         } else if (action === 'pause') {
-          if (audioPlayer.isPlaying) audioPlayer.togglePlayPause?.();
+          if (audioPlayer.isPlaying) audioPlayer.togglePlay?.();
         } else if (action === 'toggle') {
-          audioPlayer.togglePlayPause?.();
+          audioPlayer.togglePlay?.();
         } else if (action === 'next') {
-          audioPlayer.next?.();
+          audioPlayer.playNext?.();
         } else if (action === 'prev') {
-          audioPlayer.prev?.();
+          audioPlayer.playPrevious?.();
         } else if (action === 'stop') {
           audioPlayer.stop?.();
+        } else if (action === 'seek') {
+          const posMs = Number(ev?.positionMs);
+          if (
+            Number.isFinite(posMs) &&
+            posMs >= 0 &&
+            audioPlayer.activeAudio &&
+            Number.isFinite(audioPlayer.activeAudio.duration) &&
+            audioPlayer.activeAudio.duration > 0
+          ) {
+            audioPlayer.activeAudio.currentTime = Math.min(audioPlayer.activeAudio.duration, posMs / 1000);
+            audioPlayer._syncMediaSessionAndBackground?.(true);
+          }
         }
       }
     });

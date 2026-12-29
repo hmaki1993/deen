@@ -1363,7 +1363,7 @@ export const audioPlayer = {
     this.notify();
   },
 
-  _syncMediaSessionAndBackground() {
+  _syncMediaSessionAndBackground(force = false) {
     const lang = getLang();
     const reciterId = getReciter();
     const reciterObj = RECITERS.find((r) => r.id === reciterId) || RECITERS[0];
@@ -1413,19 +1413,34 @@ export const audioPlayer = {
     }
 
     if (Capacitor.isNativePlatform() && Capacitor?.Plugins?.DeenSystem) {
+      if (this.activeAudio && !this.activeAudio.__deenMediaSyncBound) {
+        this.activeAudio.__deenMediaSyncBound = true;
+        const resync = () => this._syncMediaSessionAndBackground(true);
+        this.activeAudio.addEventListener('loadedmetadata', resync);
+        this.activeAudio.addEventListener('durationchange', resync);
+        this.activeAudio.addEventListener('seeked', resync);
+      }
+
       const isBarActive = Boolean(this.currentAyah || this.isSurahMode);
       const isPlayingNow = Boolean(this.isPlaying && isBarActive);
       const rateNow = Number(this.playbackRate || 1.0);
-      const bgKey = `${isBarActive}|${isPlayingNow}|${ayahLabel}|${reciterName}|${rateNow}`;
-      if (this._lastBgKey !== bgKey) {
+      let durationMs = 0;
+      let positionMs = 0;
+      if (this.activeAudio && Number.isFinite(this.activeAudio.duration) && this.activeAudio.duration > 0) {
+        durationMs = Math.round(this.activeAudio.duration * 1000);
+        positionMs = Math.round(Math.max(0, this.activeAudio.currentTime || 0) * 1000);
+      }
+      const hasDur = durationMs > 0 ? Math.round(durationMs / 1000) : 0;
+      const bgKey = `${isBarActive}|${isPlayingNow}|${ayahLabel}|${reciterName}|${rateNow}|${hasDur}`;
+      if (force || this._lastBgKey !== bgKey) {
         this._lastBgKey = bgKey;
         Capacitor.Plugins.DeenSystem.setBackgroundAudio({
           active: isBarActive,
           isPlaying: isPlayingNow,
           title: ayahLabel,
           subtitle: reciterName,
-          durationMs: 0,
-          positionMs: 0,
+          durationMs,
+          positionMs,
           rate: rateNow,
         })
           .then((res) => {

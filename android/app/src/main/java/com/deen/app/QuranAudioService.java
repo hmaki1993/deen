@@ -10,6 +10,10 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Icon;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
@@ -18,7 +22,9 @@ import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
 
 /**
  * Foreground MediaPlayback Service with native Android MediaSession & MediaStyle
@@ -39,7 +45,7 @@ public class QuranAudioService extends Service {
     public static final String EXTRA_RATE = "rate";
     public static final String EXTRA_FROM_NOTIFICATION = "fromNotification";
 
-    private static final String CHANNEL_ID = "deen_audio_playback";
+    private static final String CHANNEL_ID = "deen_audio_playback_v2";
     private static final int NOTIF_ID = 78601;
 
     public interface MediaControlListener {
@@ -75,16 +81,46 @@ public class QuranAudioService extends Service {
     private WifiManager.WifiLock wifiLock;
     private MediaSession mediaSession;
     private Bitmap albumArt;
+    private boolean lastIsPlaying = false;
+    private long lastDurationMs = 0L;
+    private float lastRate = 1.0f;
 
     @Override
     public void onCreate() {
         super.onCreate();
         ensureChannel();
+        albumArt = loadAppArtwork();
+        initMediaSession();
+    }
+
+    private Bitmap loadAppArtwork() {
+        int size = 512;
         try {
-            albumArt = BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);
+            Bitmap fg = BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher_foreground);
+            if (fg != null) {
+                Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+                Canvas canvas = new Canvas(out);
+                canvas.drawColor(ContextCompat.getColor(this, R.color.ic_launcher_background));
+                int pad = -(int) (size * 0.08f);
+                Rect dst = new Rect(pad, pad, size - pad, size - pad);
+                Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+                canvas.drawBitmap(fg, null, dst, paint);
+                return out;
+            }
         } catch (Exception ignored) {
         }
-        initMediaSession();
+        try {
+            Drawable d = getApplicationInfo().loadIcon(getPackageManager());
+            if (d != null) {
+                Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+                Canvas canvas = new Canvas(out);
+                d.setBounds(0, 0, size, size);
+                d.draw(canvas);
+                return out;
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
     }
 
     private void initMediaSession() {
@@ -123,7 +159,30 @@ public class QuranAudioService extends Service {
 
                 @Override
                 public void onSeekTo(long pos) {
-                    dispatchControl("seek", Math.max(0L, pos));
+                    long clamped = Math.max(0L, pos);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && mediaSession != null) {
+                        try {
+                            long actions = PlaybackState.ACTION_PLAY
+                                | PlaybackState.ACTION_PAUSE
+                                | PlaybackState.ACTION_PLAY_PAUSE
+                                | PlaybackState.ACTION_SKIP_TO_PREVIOUS
+                                | PlaybackState.ACTION_SKIP_TO_NEXT
+                                | PlaybackState.ACTION_STOP;
+                            if (lastDurationMs > 0L) {
+                                actions |= PlaybackState.ACTION_SEEK_TO;
+                            }
+                            int state = lastIsPlaying ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED;
+                            float speed = lastIsPlaying ? Math.max(0.5f, Math.min(2.0f, lastRate)) : 0f;
+                            mediaSession.setPlaybackState(
+                                new PlaybackState.Builder()
+                                    .setActions(actions)
+                                    .setState(state, clamped, speed, SystemClock.elapsedRealtime())
+                                    .build()
+                            );
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    dispatchControl("seek", clamped);
                 }
             });
             mediaSession.setActive(true);
@@ -204,6 +263,9 @@ public class QuranAudioService extends Service {
         float rate
     ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP || mediaSession == null) return;
+        lastIsPlaying = isPlaying;
+        lastDurationMs = durationMs;
+        lastRate = rate;
         try {
             MediaMetadata.Builder meta = new MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, title)
@@ -211,6 +273,8 @@ public class QuranAudioService extends Service {
                 .putString(MediaMetadata.METADATA_KEY_ALBUM, "دين");
             if (albumArt != null) {
                 meta.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, albumArt);
+                meta.putBitmap(MediaMetadata.METADATA_KEY_ART, albumArt);
+                meta.putBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON, albumArt);
             }
             if (durationMs > 0L) {
                 meta.putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs);
@@ -230,7 +294,7 @@ public class QuranAudioService extends Service {
             float speed = isPlaying ? Math.max(0.5f, Math.min(2.0f, rate)) : 0f;
             PlaybackState.Builder ps = new PlaybackState.Builder()
                 .setActions(actions)
-                .setState(state, Math.max(0L, positionMs), speed);
+                .setState(state, Math.max(0L, positionMs), speed, SystemClock.elapsedRealtime());
             mediaSession.setPlaybackState(ps.build());
         } catch (Exception ignored) {
         }
@@ -243,7 +307,7 @@ public class QuranAudioService extends Service {
                 NotificationChannel channel = new NotificationChannel(
                     CHANNEL_ID,
                     "تلاوة القرآن والصوتيات",
-                    NotificationManager.IMPORTANCE_LOW
+                    NotificationManager.IMPORTANCE_DEFAULT
                 );
                 channel.setDescription("أدوات التحكم في الصوت على شاشة القفل وستارة الإشعارات");
                 channel.setSound(null, null);
@@ -306,10 +370,13 @@ public class QuranAudioService extends Service {
                 .setShowActionsInCompactView(0, 1, 2);
 
             Notification.Builder b = new Notification.Builder(this, CHANNEL_ID)
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_widget_quran)
                 .setContentTitle(title)
                 .setContentText(subtitle)
                 .setColor(0xFFC9A84C)
+                .setCategory(Notification.CATEGORY_TRANSPORT)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
                 .setOngoing(isPlaying)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setContentIntent(contentIntent)
@@ -326,8 +393,8 @@ public class QuranAudioService extends Service {
             return b.build();
         }
 
-        return new NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+        NotificationCompat.Builder compat = new NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_widget_quran)
             .setContentTitle(title)
             .setContentText(subtitle)
             .setOngoing(isPlaying)
@@ -340,8 +407,11 @@ public class QuranAudioService extends Service {
             .addAction(android.R.drawable.ic_media_previous, "السابق", prevPi)
             .addAction(toggleIcon, toggleLabel, playPausePi)
             .addAction(android.R.drawable.ic_media_next, "التالي", nextPi)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "إغلاق", stopPi)
-            .build();
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "إغلاق", stopPi);
+        if (albumArt != null) {
+            compat.setLargeIcon(albumArt);
+        }
+        return compat.build();
     }
 
     private void acquireLocks() {

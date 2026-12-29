@@ -849,6 +849,7 @@ class StoryAudioPlayer {
     this.listeners = new Set();
     this._playToken = 0;
     this._objectUrl = null;
+    this._syncedDurationForEpisode = false;
   }
 
   _revokeObjectUrl() {
@@ -868,12 +869,32 @@ class StoryAudioPlayer {
     a.preload = 'metadata';
     a.addEventListener('loadedmetadata', () => {
       this.duration = Number.isFinite(a.duration) ? a.duration : 0;
+      if (this.duration > 0) this._syncedDurationForEpisode = true;
+      this._syncNativeBg();
+      this._emit();
+    });
+    a.addEventListener('durationchange', () => {
+      if (Number.isFinite(a.duration) && a.duration > 0) {
+        this.duration = a.duration;
+        this._syncedDurationForEpisode = true;
+        this._syncNativeBg();
+      }
+      this._emit();
+    });
+    a.addEventListener('seeked', () => {
+      this.currentTime = a.currentTime || 0;
       this._syncNativeBg();
       this._emit();
     });
     a.addEventListener('timeupdate', () => {
       this.currentTime = a.currentTime || 0;
-      if (Number.isFinite(a.duration) && a.duration > 0) this.duration = a.duration;
+      if (Number.isFinite(a.duration) && a.duration > 0) {
+        this.duration = a.duration;
+        if (!this._syncedDurationForEpisode) {
+          this._syncedDurationForEpisode = true;
+          this._syncNativeBg();
+        }
+      }
       this._emit();
     });
     a.addEventListener('waiting', () => {
@@ -923,8 +944,11 @@ class StoryAudioPlayer {
     const ep = this.episodes[this.currentIndex];
     const title = ep ? ep.title : 'قصص الأنبياء';
     const subtitle = ep ? ep.sheikh : '';
-    const durationMs = Number.isFinite(this.duration) && this.duration > 0 ? Math.round(this.duration * 1000) : 0;
-    const positionMs = Number.isFinite(this.currentTime) && this.currentTime >= 0 ? Math.round(this.currentTime * 1000) : 0;
+    const a = this.audio;
+    const durSec = Number.isFinite(a?.duration) && a.duration > 0 ? a.duration : this.duration;
+    const curSec = Number.isFinite(a?.currentTime) ? a.currentTime : this.currentTime;
+    const durationMs = Number.isFinite(durSec) && durSec > 0 ? Math.round(durSec * 1000) : 0;
+    const positionMs = Number.isFinite(curSec) && curSec >= 0 ? Math.round(curSec * 1000) : 0;
     const rate = SPEEDS[this.rateIndex] || 1;
 
     if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
@@ -936,6 +960,13 @@ class StoryAudioPlayer {
             album: 'دين — قصص الأنبياء',
           });
           navigator.mediaSession.playbackState = this.isPlaying ? 'playing' : 'paused';
+          if (durSec > 0 && typeof navigator.mediaSession.setPositionState === 'function') {
+            navigator.mediaSession.setPositionState({
+              duration: durSec,
+              playbackRate: rate,
+              position: Math.min(durSec, Math.max(0, curSec)),
+            });
+          }
         } else {
           navigator.mediaSession.playbackState = 'none';
         }
@@ -1027,6 +1058,7 @@ class StoryAudioPlayer {
     this.isOffline = isAudioDownloaded(ep.id);
     this.currentTime = 0;
     this.duration = 0;
+    this._syncedDurationForEpisode = false;
     this._emit();
 
     const resolved = await resolveAudioPlaySrc(ep);

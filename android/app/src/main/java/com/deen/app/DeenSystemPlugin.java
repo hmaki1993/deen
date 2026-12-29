@@ -147,16 +147,37 @@ public class DeenSystemPlugin extends Plugin {
         });
     }
 
+    private static long readLongParam(PluginCall call, String key) {
+        try {
+            Object val = call.getData().opt(key);
+            if (val instanceof Number) {
+                return Math.max(0L, Math.round(((Number) val).doubleValue()));
+            }
+        } catch (Exception ignored) {
+        }
+        return 0L;
+    }
+
+    private static float readFloatParam(PluginCall call, String key, float fallback) {
+        try {
+            Object val = call.getData().opt(key);
+            if (val instanceof Number) {
+                return ((Number) val).floatValue();
+            }
+        } catch (Exception ignored) {
+        }
+        return fallback;
+    }
+
     @PluginMethod
     public void setBackgroundAudio(PluginCall call) {
         boolean active = Boolean.TRUE.equals(call.getBoolean("active", false));
         boolean isPlaying = Boolean.TRUE.equals(call.getBoolean("isPlaying", active));
         String title = call.getString("title", "دين — القرآن الكريم");
         String subtitle = call.getString("subtitle", "");
-        long durationMs = call.getLong("durationMs", 0L);
-        long positionMs = call.getLong("positionMs", 0L);
-        Float rateObj = call.getFloat("rate", 1.0f);
-        float rate = rateObj != null ? rateObj : 1.0f;
+        long durationMs = readLongParam(call, "durationMs");
+        long positionMs = readLongParam(call, "positionMs");
+        float rate = readFloatParam(call, "rate", 1.0f);
         boolean ok = true;
 
         Context context = getContext();
