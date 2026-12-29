@@ -8570,33 +8570,40 @@ body.home-no-scroll .tab-pane.is-active {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
+  background: color-mix(in srgb, var(--text-primary) 4.5%, transparent);
   flex-shrink: 0;
 }
 
+[data-theme="light"] .juz-quarter-pie {
+  background: rgba(17, 19, 24, 0.035);
+}
+
 .juz-quarter-pie svg {
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   display: block;
 }
 
-.juz-quarter-pie__ring {
+.juz-quarter-ring__seg {
   fill: none;
-  stroke: color-mix(in srgb, var(--accent, #E2C992) 48%, transparent);
-  stroke-width: 1.5;
+  stroke: color-mix(in srgb, var(--text-primary) 13%, transparent);
+  stroke-width: 2.9;
+  stroke-linecap: round;
 }
 
-.juz-quarter-pie__fill {
-  fill: var(--accent, #E2C992);
-  opacity: 0.92;
+.juz-quarter-ring__seg.is-active {
+  stroke: var(--accent, #E2C992);
 }
 
-.juz-quarter-pie__tick {
-  stroke: var(--bg-card, #14171F);
-  stroke-width: 1.25;
-  opacity: 0.72;
+.juz-quarter-ring__num {
+  fill: var(--text-primary);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-family: inherit;
+  opacity: 0.88;
 }
 
 /* ==========================================================================

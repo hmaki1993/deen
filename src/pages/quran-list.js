@@ -84,29 +84,30 @@ const cachedSurahsHtml = new Map();
 const cachedJuzHtml = new Map();
 
 /**
- * Static visual quarter-circle icon for each Rub' al-Hizb:
- * - rub 1 (1st quarter / start of Hizb): Full circle (4/4)
- * - rub 2 (2nd quarter): 3/4 circle (missing 1 quarter)
- * - rub 3 (3rd quarter): 1/2 circle (missing half)
- * - rub 4 (4th quarter): 1/4 circle (1 quarter remaining)
+ * Apple iOS 4-segment Activity / Gauge Ring for each Rub' al-Hizb:
+ * - rub 1 (1st quarter / start of Hizb): 4/4 active arcs
+ * - rub 2 (2nd quarter): 3/4 active arcs
+ * - rub 3 (3rd quarter): 2/4 active arcs
+ * - rub 4 (4th quarter): 1/4 active arc
  */
-function buildRubPieSvg(rub) {
-  let wedge = '';
-  if (rub === 1) {
-    wedge = `<circle class="juz-quarter-pie__fill" cx="18" cy="18" r="13" />`;
-  } else if (rub === 2) {
-    wedge = `<path class="juz-quarter-pie__fill" d="M 18 18 L 31 18 A 13 13 0 1 1 18 5 Z" />`;
-  } else if (rub === 3) {
-    wedge = `<path class="juz-quarter-pie__fill" d="M 18 18 L 18 31 A 13 13 0 0 1 18 5 Z" />`;
-  } else {
-    wedge = `<path class="juz-quarter-pie__fill" d="M 18 18 L 5 18 A 13 13 0 0 1 18 5 Z" />`;
-  }
+function buildRubPieSvg(rub, hizb) {
+  const activeCount = rub === 1 ? 4 : rub === 2 ? 3 : rub === 3 ? 2 : 1;
+  const segPaths = [
+    'M 22.51 4.93 A 14.5 14.5 0 0 1 33.07 15.49',
+    'M 33.07 22.51 A 14.5 14.5 0 0 1 22.51 33.07',
+    'M 15.49 33.07 A 14.5 14.5 0 0 1 4.93 22.51',
+    'M 4.93 15.49 A 14.5 14.5 0 0 1 15.49 4.93',
+  ];
+  const arcs = segPaths
+    .map(
+      (d, i) =>
+        `<path class="juz-quarter-ring__seg${i < activeCount ? ' is-active' : ''}" d="${d}" />`
+    )
+    .join('');
 
-  return `<svg viewBox="0 0 36 36" aria-hidden="true">
-    <circle class="juz-quarter-pie__ring" cx="18" cy="18" r="13.5" />
-    ${wedge}
-    <line class="juz-quarter-pie__tick" x1="18" y1="5" x2="18" y2="31" />
-    <line class="juz-quarter-pie__tick" x1="5" y1="18" x2="31" y2="18" />
+  return `<svg viewBox="0 0 38 38" aria-hidden="true">
+    ${arcs}
+    <text x="19" y="19.6" text-anchor="middle" dominant-baseline="central" class="juz-quarter-ring__num">${hizb ? formatNum(hizb) : ''}</text>
   </svg>`;
 }
 
@@ -1189,7 +1190,7 @@ function buildJuzQuartersHtml(quarters) {
 
     parts.push(`
       <a href="#/quran/${r.surah}/${r.ayah}" class="surah-card juz-card rub-card">
-        <span class="juz-quarter-pie juz-quarter-pie--static" aria-hidden="true">${buildRubPieSvg(r.rub)}</span>
+        <span class="juz-quarter-pie juz-quarter-pie--static" aria-hidden="true">${buildRubPieSvg(r.rub, r.hizb)}</span>
         <div class="surah-card__info">
           <div class="surah-card__name-ar rub-card__excerpt">${escapeHtml(r.text)}</div>
           <div class="rub-card__pos">${posLine}</div>
