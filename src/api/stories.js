@@ -3,14 +3,17 @@
  * Powered by:
  * - mohammed-2-5/islamic-library-data (MIT) — 25 Prophets (Adult & Kids, AR & EN)
  * - 4i8/QuranBot (qasas.json) — 48 MP3 episodes by Sheikh Nabil Al-Awadi & Dr. Tareq Al-Suwaidan
+ *
+ * Stories text & Sheikh MP3s are downloaded ON-DEMAND and persisted offline
+ * (IndexedDB for stories text, native app filesDir / Cache API for MP3s).
  */
 
 import { Capacitor } from '@capacitor/core';
 import { SURAH_META_LIST } from '../utils/quran-metadata.js';
 import { normalizeArabicWords } from '../utils/arabic.js';
-import { storyNarrator } from '../utils/story-tts.js';
 import { showToast } from '../utils/toast.js';
 import { getLang } from '../i18n/index.js';
+import { audioPlayer } from './audio.js';
 
 export const PROPHETS_INDEX = [
   {
@@ -265,25 +268,379 @@ export const PROPHETS_INDEX = [
   },
 ];
 
-const storyCache = new Map();
+// ─── Remote Cloud Data (GitHub + jsDelivr fallback) ─────────────
+const STORY_REMOTE_BASES = [
+  'https://raw.githubusercontent.com/hmaki1993/deen/master/cloud-data/prophets',
+  'https://cdn.jsdelivr.net/gh/hmaki1993/deen@master/cloud-data/prophets',
+];
+
+const STORIES_DB_NAME = 'deen-stories-offline-db';
+const STORIES_DB_VERSION = 1;
+const STORIES_STORE = 'stories';
+const WEB_AUDIO_CACHE = 'deen-story-audio-v1';
+
+const storyMemoryCache = new Map();
+const downloadedStoryIds = new Set();
+const downloadingStoryIds = new Set();
+const downloadedAudioMap = new Map(); // epId -> { path, sizeBytes, blobUrl? }
+const audioDownloadProgress = new Map(); // epId -> { progress, status }
+const offlineListeners = new Set();
+
+let storiesDbPromise = null;
+let offlineInitPromise = null;
+let nativeProgressBound = false;
+let batchCancelFlag = false;
+let isBatchDownloading = false;
 let audioListCache = null;
+
+function notifyOfflineListeners() {
+  for (const fn of offlineListeners) {
+    try {
+      fn();
+    } catch {
+      // Ignore subscriber error
+    }
+  }
+}
+
+export function subscribeOfflineState(fn) {
+  if (typeof fn === 'function') {
+    offlineListeners.add(fn);
+  }
+  return () => offlineListeners.delete(fn);
+}
+
+// ─── IndexedDB Helpers for Story Text ───────────────────────────
+function openStoriesDB() {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  if (storiesDbPromise) return storiesDbPromise;
+  storiesDbPromise = new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(STORIES_DB_NAME, STORIES_DB_VERSION);
+      req.onupgradeneeded = (e) => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains(STORIES_STORE)) {
+          db.createObjectStore(STORIES_STORE);
+        }
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onclose = () => { storiesDbPromise = null; };
+        db.onversionchange = () => {
+          try { db.close(); } catch {}
+          storiesDbPromise = null;
+        };
+        resolve(db);
+      };
+      req.onerror = () => { storiesDbPromise = null; resolve(null); };
+      req.onblocked = () => { storiesDbPromise = null; resolve(null); };
+    } catch {
+      storiesDbPromise = null;
+      resolve(null);
+    }
+  });
+  return storiesDbPromise;
+}
+
+async function idbGetStory(id) {
+  const db = await openStoriesDB();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORIES_STORE, 'readonly');
+      const req = tx.objectStore(STORIES_STORE).get(id);
+      req.onsuccess = () => resolve(req.result ?? null);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function idbPutStory(id, data) {
+  const db = await openStoriesDB();
+  if (!db) return false;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORIES_STORE, 'readwrite');
+      tx.objectStore(STORIES_STORE).put(data, id);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+async function idbDeleteStory(id) {
+  const db = await openStoriesDB();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORIES_STORE, 'readwrite');
+      tx.objectStore(STORIES_STORE).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+async function idbClearAllStories() {
+  const db = await openStoriesDB();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORIES_STORE, 'readwrite');
+      tx.objectStore(STORIES_STORE).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+async function idbGetAllStoryKeys() {
+  const db = await openStoriesDB();
+  if (!db) return [];
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORIES_STORE, 'readonly');
+      const req = tx.objectStore(STORIES_STORE).getAllKeys();
+      req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+      req.onerror = () => resolve([]);
+    } catch {
+      resolve([]);
+    }
+  });
+}
+
+function bindNativeAudioDownloadListener() {
+  if (nativeProgressBound) return;
+  if (!Capacitor.isNativePlatform() || !Capacitor.Plugins?.DeenSystem?.addListener) return;
+  nativeProgressBound = true;
+  Capacitor.Plugins.DeenSystem.addListener('storyAudioDownloadProgress', (ev) => {
+    if (!ev || !ev.id) return;
+    const epId = Number(ev.id);
+    const status = String(ev.status || '');
+    if (status === 'downloading') {
+      audioDownloadProgress.set(epId, {
+        progress: Number(ev.progress) || 0,
+        status: 'downloading',
+      });
+      notifyOfflineListeners();
+    } else if (status === 'done') {
+      audioDownloadProgress.delete(epId);
+      if (ev.path) {
+        downloadedAudioMap.set(epId, {
+          path: String(ev.path),
+          sizeBytes: Number(ev.sizeBytes) || 0,
+        });
+      }
+      notifyOfflineListeners();
+      const isAr = getLang() === 'ar';
+      showToast(isAr ? 'تم حفظ الحلقة للاستماع بدون إنترنت ✓' : 'Episode saved for offline listening ✓', 'success', 2000);
+    } else if (status === 'cancelled') {
+      audioDownloadProgress.delete(epId);
+      notifyOfflineListeners();
+    } else if (status === 'error') {
+      audioDownloadProgress.delete(epId);
+      notifyOfflineListeners();
+      const isAr = getLang() === 'ar';
+      showToast(
+        isAr ? 'تعذر تحميل الحلقة — تأكد من الاتصال بالإنترنت' : 'Failed to download episode — check internet',
+        'error',
+        2600
+      );
+    }
+  });
+}
+
+export async function initStoriesOfflineState() {
+  if (offlineInitPromise) return offlineInitPromise;
+  offlineInitPromise = (async () => {
+    bindNativeAudioDownloadListener();
+
+    // 1. Load saved prophet IDs from IndexedDB
+    const keys = await idbGetAllStoryKeys();
+    downloadedStoryIds.clear();
+    for (const k of keys) {
+      downloadedStoryIds.add(String(k));
+    }
+
+    // 2. Load saved Sheikh MP3s from native filesDir or Web Cache API
+    downloadedAudioMap.clear();
+    if (Capacitor.isNativePlatform() && Capacitor.Plugins?.DeenSystem?.listDownloadedStoryAudio) {
+      try {
+        const res = await Capacitor.Plugins.DeenSystem.listDownloadedStoryAudio();
+        const files = Array.isArray(res?.files) ? res.files : [];
+        for (const f of files) {
+          const epId = Number(f.id);
+          if (epId > 0 && f.path) {
+            downloadedAudioMap.set(epId, {
+              path: String(f.path),
+              sizeBytes: Number(f.sizeBytes) || 0,
+            });
+          }
+        }
+      } catch {
+        // Ignore bridge error
+      }
+    } else if (typeof caches !== 'undefined') {
+      try {
+        const cache = await caches.open(WEB_AUDIO_CACHE);
+        const reqs = await cache.keys();
+        for (const r of reqs) {
+          const m = r.url.match(/ep_(\d+)\.mp3$/);
+          if (m) {
+            downloadedAudioMap.set(Number(m[1]), { path: r.url, sizeBytes: 0 });
+          }
+        }
+      } catch {
+        // Ignore cache error
+      }
+    }
+
+    notifyOfflineListeners();
+  })();
+  return offlineInitPromise;
+}
 
 export function getProphetMetaById(id) {
   return PROPHETS_INDEX.find((p) => p.id === id) || PROPHETS_INDEX[0];
 }
 
-export async function loadProphetStory(id) {
-  const meta = getProphetMetaById(id);
-  if (storyCache.has(meta.id)) {
-    return storyCache.get(meta.id);
-  }
-  const res = await fetch(`./data/prophets/${meta.id}.json`);
-  if (!res.ok) throw new Error(`Failed to load story ${meta.id}`);
-  const data = await res.json();
-  storyCache.set(meta.id, data);
-  return data;
+export function isStoryDownloaded(id) {
+  return downloadedStoryIds.has(String(id));
 }
 
+export function isStoryDownloading(id) {
+  return downloadingStoryIds.has(String(id));
+}
+
+export function getDownloadedStoryCount() {
+  return downloadedStoryIds.size;
+}
+
+export function isDownloadingAllStories() {
+  return isBatchDownloading;
+}
+
+export function cancelDownloadAllStories() {
+  batchCancelFlag = true;
+}
+
+export async function getOfflineProphetStory(id) {
+  const meta = getProphetMetaById(id);
+  if (storyMemoryCache.has(meta.id)) {
+    return storyMemoryCache.get(meta.id);
+  }
+  const saved = await idbGetStory(meta.id);
+  if (saved && (Array.isArray(saved.adult) || Array.isArray(saved.kids))) {
+    storyMemoryCache.set(meta.id, saved);
+    downloadedStoryIds.add(meta.id);
+    return saved;
+  }
+  return null;
+}
+
+async function fetchRemoteStoryJson(id) {
+  let lastErr = null;
+  for (const base of STORY_REMOTE_BASES) {
+    try {
+      const res = await fetch(`${base}/${encodeURIComponent(id)}.json`, { cache: 'no-store' });
+      if (!res.ok) {
+        lastErr = new Error(`HTTP ${res.status}`);
+        continue;
+      }
+      const data = await res.json();
+      if (!data || (!Array.isArray(data.adult) && !Array.isArray(data.kids))) {
+        lastErr = new Error('Invalid story schema');
+        continue;
+      }
+      return data;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error('Failed to fetch story');
+}
+
+export async function downloadProphetStory(id) {
+  const meta = getProphetMetaById(id);
+  const existing = await getOfflineProphetStory(meta.id);
+  if (existing) return existing;
+
+  if (downloadingStoryIds.has(meta.id)) return null;
+  downloadingStoryIds.add(meta.id);
+  notifyOfflineListeners();
+
+  try {
+    const data = await fetchRemoteStoryJson(meta.id);
+    await idbPutStory(meta.id, data);
+    storyMemoryCache.set(meta.id, data);
+    downloadedStoryIds.add(meta.id);
+    notifyOfflineListeners();
+    return data;
+  } finally {
+    downloadingStoryIds.delete(meta.id);
+    notifyOfflineListeners();
+  }
+}
+
+export async function downloadAllProphetStories(onProgress) {
+  if (isBatchDownloading) return;
+  isBatchDownloading = true;
+  batchCancelFlag = false;
+  notifyOfflineListeners();
+
+  const missing = PROPHETS_INDEX.filter((p) => !downloadedStoryIds.has(p.id));
+  const total = missing.length;
+  let done = 0;
+  let failed = 0;
+
+  try {
+    for (const p of missing) {
+      if (batchCancelFlag) break;
+      if (typeof onProgress === 'function') {
+        onProgress({ done, total, currentId: p.id });
+      }
+      try {
+        await downloadProphetStory(p.id);
+        done++;
+      } catch {
+        failed++;
+      }
+      if (typeof onProgress === 'function') {
+        onProgress({ done, total, currentId: p.id });
+      }
+    }
+  } finally {
+    isBatchDownloading = false;
+    notifyOfflineListeners();
+  }
+  return { done, total, failed, cancelled: batchCancelFlag };
+}
+
+export async function deleteProphetStory(id) {
+  const meta = getProphetMetaById(id);
+  storyMemoryCache.delete(meta.id);
+  downloadedStoryIds.delete(meta.id);
+  await idbDeleteStory(meta.id);
+  notifyOfflineListeners();
+}
+
+export async function deleteAllProphetStories() {
+  batchCancelFlag = true;
+  storyMemoryCache.clear();
+  downloadedStoryIds.clear();
+  await idbClearAllStories();
+  notifyOfflineListeners();
+}
+
+// ─── Sheikh MP3 Catalog & Offline Audio Downloads ───────────────
 export async function loadProphetsAudio() {
   if (audioListCache) return audioListCache;
   const res = await fetch('./data/prophets/audio.json');
@@ -298,6 +655,135 @@ export async function loadProphetsAudio() {
   return audioListCache;
 }
 
+export function isAudioDownloaded(epId) {
+  return downloadedAudioMap.has(Number(epId));
+}
+
+export function getAudioDownloadProgress(epId) {
+  return audioDownloadProgress.get(Number(epId)) || null;
+}
+
+export function getDownloadedAudioCount() {
+  return downloadedAudioMap.size;
+}
+
+export async function downloadAudioEpisode(episode) {
+  if (!episode || !episode.id || !episode.url) return;
+  const epId = Number(episode.id);
+  if (downloadedAudioMap.has(epId) || audioDownloadProgress.has(epId)) return;
+
+  bindNativeAudioDownloadListener();
+
+  if (Capacitor.isNativePlatform() && Capacitor.Plugins?.DeenSystem?.downloadStoryAudio) {
+    audioDownloadProgress.set(epId, { progress: 0, status: 'downloading' });
+    notifyOfflineListeners();
+    try {
+      const res = await Capacitor.Plugins.DeenSystem.downloadStoryAudio({
+        id: epId,
+        url: episode.url,
+      });
+      if (res?.alreadyDownloaded && res.path) {
+        audioDownloadProgress.delete(epId);
+        downloadedAudioMap.set(epId, {
+          path: String(res.path),
+          sizeBytes: Number(res.sizeBytes) || 0,
+        });
+        notifyOfflineListeners();
+      }
+    } catch {
+      audioDownloadProgress.delete(epId);
+      notifyOfflineListeners();
+      const isAr = getLang() === 'ar';
+      showToast(isAr ? 'تعذر بدء التحميل' : 'Unable to start download', 'error', 2200);
+    }
+    return;
+  }
+
+  // Web / Browser fallback using Cache API
+  audioDownloadProgress.set(epId, { progress: 15, status: 'downloading' });
+  notifyOfflineListeners();
+  try {
+    const resp = await fetch(episode.url);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const blob = await resp.blob();
+    if (typeof caches !== 'undefined') {
+      const cache = await caches.open(WEB_AUDIO_CACHE);
+      const cacheKey = `${location.origin}/__offline_story_audio/ep_${epId}.mp3`;
+      await cache.put(cacheKey, new Response(blob, { headers: { 'Content-Type': 'audio/mpeg' } }));
+      downloadedAudioMap.set(epId, { path: cacheKey, sizeBytes: blob.size });
+    }
+    audioDownloadProgress.delete(epId);
+    notifyOfflineListeners();
+    const isAr = getLang() === 'ar';
+    showToast(isAr ? 'تم حفظ الحلقة للاستماع بدون إنترنت ✓' : 'Saved for offline listening ✓', 'success', 2000);
+  } catch {
+    audioDownloadProgress.delete(epId);
+    notifyOfflineListeners();
+    const isAr = getLang() === 'ar';
+    showToast(isAr ? 'التحميل المباشر متاح على تطبيق الأندرويد' : 'Direct download requires Android app or CORS', 'error', 2500);
+  }
+}
+
+export async function cancelAudioDownload(epId) {
+  const id = Number(epId);
+  audioDownloadProgress.delete(id);
+  notifyOfflineListeners();
+  if (Capacitor.isNativePlatform() && Capacitor.Plugins?.DeenSystem?.cancelStoryAudioDownload) {
+    try {
+      await Capacitor.Plugins.DeenSystem.cancelStoryAudioDownload({ id });
+    } catch {
+      // Ignore
+    }
+  }
+}
+
+export async function deleteAudioEpisode(epId) {
+  const id = Number(epId);
+  downloadedAudioMap.delete(id);
+  audioDownloadProgress.delete(id);
+  notifyOfflineListeners();
+
+  if (Capacitor.isNativePlatform() && Capacitor.Plugins?.DeenSystem?.deleteStoryAudio) {
+    try {
+      await Capacitor.Plugins.DeenSystem.deleteStoryAudio({ id });
+    } catch {
+      // Ignore
+    }
+  } else if (typeof caches !== 'undefined') {
+    try {
+      const cache = await caches.open(WEB_AUDIO_CACHE);
+      await cache.delete(`${location.origin}/__offline_story_audio/ep_${id}.mp3`);
+    } catch {
+      // Ignore
+    }
+  }
+}
+
+export async function resolveAudioPlaySrc(episode) {
+  if (!episode) return { src: '', isOffline: false };
+  const epId = Number(episode.id);
+  const entry = downloadedAudioMap.get(epId);
+  if (entry) {
+    if (Capacitor.isNativePlatform()) {
+      return { src: Capacitor.convertFileSrc(entry.path), isOffline: true };
+    }
+    if (typeof caches !== 'undefined') {
+      try {
+        const cache = await caches.open(WEB_AUDIO_CACHE);
+        const match = await cache.match(entry.path);
+        if (match) {
+          const blob = await match.blob();
+          return { src: URL.createObjectURL(blob), isOffline: true };
+        }
+      } catch {
+        // Fallback to stream
+      }
+    }
+  }
+  return { src: episode.url, isOffline: false };
+}
+
+// ─── Quran Reference Link Parser ────────────────────────────────
 let normalizedSurahMap = null;
 function getSurahLookup() {
   if (normalizedSurahMap) return normalizedSurahMap;
@@ -335,7 +821,6 @@ export function parseQuranRef(refStr) {
 }
 
 // ─── Shared MP3 Audio Player for Sheikh Episodes ────────────────
-
 const SPEEDS = [1, 1.25, 1.5];
 
 class StoryAudioPlayer {
@@ -346,10 +831,24 @@ class StoryAudioPlayer {
     this.isActive = false;
     this.isPlaying = false;
     this.isLoading = false;
+    this.isOffline = false;
     this.currentTime = 0;
     this.duration = 0;
     this.rateIndex = 0;
     this.listeners = new Set();
+    this._playToken = 0;
+    this._objectUrl = null;
+  }
+
+  _revokeObjectUrl() {
+    if (this._objectUrl) {
+      try {
+        URL.revokeObjectURL(this._objectUrl);
+      } catch {
+        // Ignore
+      }
+      this._objectUrl = null;
+    }
   }
 
   _ensureAudio() {
@@ -427,6 +926,7 @@ class StoryAudioPlayer {
       isActive: this.isActive,
       isPlaying: this.isPlaying,
       isLoading: this.isLoading,
+      isOffline: this.isOffline,
       episode: ep,
       currentIndex: this.currentIndex,
       total: this.episodes.length,
@@ -445,6 +945,9 @@ class StoryAudioPlayer {
   }
 
   _emit() {
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.classList.toggle('story-audio-active', Boolean(this.isActive));
+    }
     const st = this.getState();
     for (const fn of this.listeners) {
       try {
@@ -457,7 +960,6 @@ class StoryAudioPlayer {
 
   playList(episodes, startIndex = 0) {
     if (!Array.isArray(episodes) || episodes.length === 0) return;
-    storyNarrator.stop();
     this.episodes = episodes;
     const idx = Math.max(0, Math.min(episodes.length - 1, startIndex));
     const current = this.episodes[this.currentIndex];
@@ -469,19 +971,37 @@ class StoryAudioPlayer {
     this.playIndex(idx);
   }
 
-  playIndex(idx) {
+  async playIndex(idx) {
     if (idx < 0 || idx >= this.episodes.length) return;
+    if (audioPlayer?.isPlaying || audioPlayer?.currentAyah) {
+      try { audioPlayer.stop(); } catch {}
+    }
+
+    const token = ++this._playToken;
     const ep = this.episodes[idx];
     const a = this._ensureAudio();
+
     this.currentIndex = idx;
     this.isActive = true;
     this.isLoading = true;
+    this.isOffline = isAudioDownloaded(ep.id);
     this.currentTime = 0;
     this.duration = 0;
-    a.src = ep.url;
+    this._emit();
+
+    const resolved = await resolveAudioPlaySrc(ep);
+    if (token !== this._playToken || !this.isActive) return;
+
+    this._revokeObjectUrl();
+    if (resolved.src.startsWith('blob:')) {
+      this._objectUrl = resolved.src;
+    }
+    this.isOffline = resolved.isOffline;
+    a.src = resolved.src;
     a.playbackRate = SPEEDS[this.rateIndex];
     this._emit();
     a.play().catch(() => {
+      if (token !== this._playToken) return;
       this.isLoading = false;
       this.isPlaying = false;
       this._emit();
@@ -493,7 +1013,9 @@ class StoryAudioPlayer {
     if (this.isPlaying) {
       this.audio.pause();
     } else {
-      storyNarrator.stop();
+      if (audioPlayer?.isPlaying || audioPlayer?.currentAyah) {
+        try { audioPlayer.stop(); } catch {}
+      }
       this.audio.play().catch(() => {});
     }
   }
@@ -530,6 +1052,7 @@ class StoryAudioPlayer {
   }
 
   stop() {
+    this._playToken++;
     if (this.audio) {
       try {
         this.audio.pause();
@@ -539,9 +1062,11 @@ class StoryAudioPlayer {
         // Ignore
       }
     }
+    this._revokeObjectUrl();
     this.isActive = false;
     this.isPlaying = false;
     this.isLoading = false;
+    this.isOffline = false;
     this.currentTime = 0;
     this.duration = 0;
     this.currentIndex = -1;

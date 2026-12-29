@@ -7,12 +7,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.media.AudioAttributes;
 import android.os.Build;
 import android.os.Bundle;
-import android.speech.tts.TextToSpeech;
-import android.speech.tts.UtteranceProgressListener;
-import android.speech.tts.Voice;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -26,8 +22,17 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.Locale;
-import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -830,145 +835,250 @@ public class DeenSystemPlugin extends Plugin {
         call.resolve(ret);
     }
 
-    // ─── Native Arabic Text-to-Speech (Prophets' Stories Narration) ───
-    private TextToSpeech ttsEngine;
-    private boolean ttsReady = false;
-    private boolean ttsInitializing = false;
-    private Runnable pendingTtsTask = null;
+    // ─── Offline Story Sheikh Audio Downloader (Direct HTTP, No CORS) ───
+    private final ExecutorService storyDownloadExecutor = Executors.newFixedThreadPool(2);
+    private final ConcurrentHashMap<Integer, AtomicBoolean> activeStoryDownloads = new ConcurrentHashMap<>();
 
-    private void emitTtsState(String state, String utteranceId) {
-        JSObject obj = new JSObject();
-        obj.put("state", state);
-        obj.put("utteranceId", utteranceId != null ? utteranceId : "");
-        notifyListeners("ttsState", obj);
+    private File getStoryAudioDir() {
+        Context ctx = getContext();
+        if (ctx == null) return null;
+        File dir = new File(ctx.getFilesDir(), "stories_audio");
+        if (!dir.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+        }
+        return dir;
     }
 
-    private void configureArabicVoice(TextToSpeech engine) {
-        try {
-            Locale[] candidates = new Locale[] {
-                new Locale("ar", "EG"),
-                new Locale("ar", "SA"),
-                new Locale("ar")
-            };
-            for (Locale loc : candidates) {
-                int res = engine.isLanguageAvailable(loc);
-                if (res >= TextToSpeech.LANG_AVAILABLE) {
-                    engine.setLanguage(loc);
-                    break;
-                }
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                Set<Voice> voices = engine.getVoices();
-                if (voices != null) {
-                    Voice best = null;
-                    int bestScore = -1;
-                    for (Voice v : voices) {
-                        Locale vLoc = v.getLocale();
-                        if (vLoc == null || !"ar".equalsIgnoreCase(vLoc.getLanguage())) continue;
-                        int score = 0;
-                        if (!v.isNetworkConnectionRequired()) score += 4;
-                        if (v.getQuality() >= Voice.QUALITY_HIGH) score += 3;
-                        if ("EG".equalsIgnoreCase(vLoc.getCountry())) score += 2;
-                        else if ("SA".equalsIgnoreCase(vLoc.getCountry())) score += 1;
-                        if (score > bestScore) {
-                            bestScore = score;
-                            best = v;
+    private void emitStoryAudioProgress(JSObject ev) {
+        notifyListeners("storyAudioDownloadProgress", ev);
+    }
+
+    @PluginMethod
+    public void listDownloadedStoryAudio(PluginCall call) {
+        JSArray arr = new JSArray();
+        File dir = getStoryAudioDir();
+        if (dir != null && dir.isDirectory()) {
+            File[] files = dir.listFiles();
+            if (files != null) {
+                for (File f : files) {
+                    String name = f.getName();
+                    if (name.startsWith("ep_") && name.endsWith(".mp3") && f.length() > 1024) {
+                        String idStr = name.substring(3, name.length() - 4);
+                        try {
+                            int id = Integer.parseInt(idStr);
+                            JSObject item = new JSObject();
+                            item.put("id", id);
+                            item.put("path", f.getAbsolutePath());
+                            item.put("sizeBytes", f.length());
+                            arr.put(item);
+                        } catch (NumberFormatException ignored) {
                         }
                     }
-                    if (best != null) {
-                        engine.setVoice(best);
-                    }
                 }
             }
-        } catch (Exception ignored) {
         }
+        JSObject ret = new JSObject();
+        ret.put("files", arr);
+        call.resolve(ret);
     }
 
-    private void ensureTtsReady(Runnable onReady) {
-        if (ttsReady && ttsEngine != null) {
-            onReady.run();
+    @PluginMethod
+    public void downloadStoryAudio(PluginCall call) {
+        int id = call.getInt("id", -1);
+        String urlStr = call.getString("url", "");
+        if (id <= 0 || urlStr == null || urlStr.trim().isEmpty()) {
+            call.reject("Invalid episode id or url");
             return;
         }
-        pendingTtsTask = onReady;
-        if (ttsInitializing) return;
-        Context ctx = getContext();
-        if (ctx == null) return;
-        ttsInitializing = true;
-        ttsEngine = new TextToSpeech(ctx.getApplicationContext(), status -> {
-            ttsInitializing = false;
-            if (status == TextToSpeech.SUCCESS && ttsEngine != null) {
-                ttsReady = true;
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    ttsEngine.setAudioAttributes(new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build());
+        File dir = getStoryAudioDir();
+        if (dir == null) {
+            call.reject("Storage unavailable");
+            return;
+        }
+        File target = new File(dir, "ep_" + id + ".mp3");
+        if (target.exists() && target.length() > 1024) {
+            JSObject ret = new JSObject();
+            ret.put("success", true);
+            ret.put("alreadyDownloaded", true);
+            ret.put("id", id);
+            ret.put("path", target.getAbsolutePath());
+            ret.put("sizeBytes", target.length());
+            call.resolve(ret);
+            return;
+        }
+        if (activeStoryDownloads.containsKey(id)) {
+            JSObject ret = new JSObject();
+            ret.put("success", true);
+            ret.put("alreadyDownloading", true);
+            ret.put("id", id);
+            call.resolve(ret);
+            return;
+        }
+
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
+        activeStoryDownloads.put(id, cancelled);
+
+        JSObject startRet = new JSObject();
+        startRet.put("success", true);
+        startRet.put("started", true);
+        startRet.put("id", id);
+        call.resolve(startRet);
+
+        final String initialUrl = urlStr.trim();
+        storyDownloadExecutor.execute(() -> {
+            File tmp = new File(dir, "ep_" + id + ".mp3.tmp");
+            HttpURLConnection conn = null;
+            try {
+                String currentUrl = initialUrl;
+                int redirects = 0;
+                while (redirects <= 5) {
+                    if (cancelled.get()) {
+                        if (tmp.exists()) //noinspection ResultOfMethodCallIgnored
+                            tmp.delete();
+                        JSObject ev = new JSObject();
+                        ev.put("id", id);
+                        ev.put("status", "cancelled");
+                        emitStoryAudioProgress(ev);
+                        return;
+                    }
+                    URL u = new URL(currentUrl);
+                    conn = (HttpURLConnection) u.openConnection();
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(30000);
+                    conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) DeenApp/1.0");
+                    int code = conn.getResponseCode();
+                    if (code == HttpURLConnection.HTTP_MOVED_PERM
+                            || code == HttpURLConnection.HTTP_MOVED_TEMP
+                            || code == HttpURLConnection.HTTP_SEE_OTHER
+                            || code == 307 || code == 308) {
+                        String loc = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        conn = null;
+                        if (loc == null || loc.isEmpty()) {
+                            throw new Exception("Redirect without Location header");
+                        }
+                        currentUrl = new URL(u, loc).toString();
+                        redirects++;
+                        continue;
+                    }
+                    if (code < 200 || code >= 300) {
+                        throw new Exception("HTTP " + code);
+                    }
+                    break;
                 }
-                configureArabicVoice(ttsEngine);
-                ttsEngine.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                    @Override
-                    public void onStart(String utteranceId) {
-                        emitTtsState("start", utteranceId);
-                    }
+                if (conn == null) {
+                    throw new Exception("Too many redirects");
+                }
 
-                    @Override
-                    public void onDone(String utteranceId) {
-                        emitTtsState("done", utteranceId);
-                    }
+                long totalBytes = conn.getContentLengthLong();
+                long downloaded = 0;
+                int lastPct = -1;
+                long lastEmitMs = 0;
 
-                    @Override
-                    public void onError(String utteranceId) {
-                        emitTtsState("error", utteranceId);
+                try (InputStream in = new BufferedInputStream(conn.getInputStream());
+                     FileOutputStream out = new FileOutputStream(tmp)) {
+                    byte[] buf = new byte[16384];
+                    int read;
+                    while ((read = in.read(buf)) != -1) {
+                        if (cancelled.get()) {
+                            out.flush();
+                            out.close();
+                            if (tmp.exists()) //noinspection ResultOfMethodCallIgnored
+                                tmp.delete();
+                            JSObject ev = new JSObject();
+                            ev.put("id", id);
+                            ev.put("status", "cancelled");
+                            emitStoryAudioProgress(ev);
+                            return;
+                        }
+                        out.write(buf, 0, read);
+                        downloaded += read;
+
+                        long now = System.currentTimeMillis();
+                        int pct = totalBytes > 0
+                            ? (int) Math.min(99, Math.max(0, (downloaded * 100L) / totalBytes))
+                            : 0;
+                        if (now - lastEmitMs >= 250 || (pct - lastPct >= 2)) {
+                            lastEmitMs = now;
+                            lastPct = pct;
+                            JSObject ev = new JSObject();
+                            ev.put("id", id);
+                            ev.put("status", "downloading");
+                            ev.put("progress", pct);
+                            ev.put("bytesDownloaded", downloaded);
+                            ev.put("totalBytes", totalBytes);
+                            emitStoryAudioProgress(ev);
+                        }
                     }
-                });
-                Runnable task = pendingTtsTask;
-                pendingTtsTask = null;
-                if (task != null) task.run();
-            } else {
-                ttsReady = false;
-                pendingTtsTask = null;
-                emitTtsState("error", "init");
+                    out.flush();
+                }
+
+                if (downloaded <= 1024) {
+                    if (tmp.exists()) //noinspection ResultOfMethodCallIgnored
+                        tmp.delete();
+                    throw new Exception("Empty audio response");
+                }
+                if (target.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    target.delete();
+                }
+                if (!tmp.renameTo(target)) {
+                    throw new Exception("Failed to save audio file");
+                }
+
+                JSObject doneEv = new JSObject();
+                doneEv.put("id", id);
+                doneEv.put("status", "done");
+                doneEv.put("progress", 100);
+                doneEv.put("path", target.getAbsolutePath());
+                doneEv.put("sizeBytes", target.length());
+                emitStoryAudioProgress(doneEv);
+            } catch (Exception e) {
+                if (tmp.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    tmp.delete();
+                }
+                JSObject errEv = new JSObject();
+                errEv.put("id", id);
+                errEv.put("status", "error");
+                errEv.put("message", e.getMessage() != null ? e.getMessage() : "Download failed");
+                emitStoryAudioProgress(errEv);
+            } finally {
+                if (conn != null) conn.disconnect();
+                activeStoryDownloads.remove(id);
             }
         });
     }
 
     @PluginMethod
-    public void ttsSpeak(PluginCall call) {
-        String text = call.getString("text", "");
-        float rawRate = call.getFloat("rate", 0.95f);
-        String utteranceId = call.getString("utteranceId", "story");
-        if (text == null || text.trim().isEmpty()) {
-            JSObject ret = new JSObject();
-            ret.put("success", false);
-            call.resolve(ret);
-            return;
+    public void cancelStoryAudioDownload(PluginCall call) {
+        int id = call.getInt("id", -1);
+        AtomicBoolean flag = activeStoryDownloads.get(id);
+        if (flag != null) {
+            flag.set(true);
         }
-        final float rate = Math.max(0.6f, Math.min(1.6f, rawRate));
-        ensureTtsReady(() -> {
-            if (ttsEngine == null) return;
-            try {
-                ttsEngine.setSpeechRate(rate);
-                ttsEngine.setPitch(1.0f);
-                Bundle params = new Bundle();
-                params.putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId);
-                ttsEngine.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId);
-            } catch (Exception ignored) {
-                emitTtsState("error", utteranceId);
-            }
-        });
         JSObject ret = new JSObject();
         ret.put("success", true);
         call.resolve(ret);
     }
 
     @PluginMethod
-    public void ttsStop(PluginCall call) {
-        pendingTtsTask = null;
-        if (ttsEngine != null) {
-            try {
-                ttsEngine.stop();
-            } catch (Exception ignored) {
-            }
+    public void deleteStoryAudio(PluginCall call) {
+        int id = call.getInt("id", -1);
+        AtomicBoolean flag = activeStoryDownloads.get(id);
+        if (flag != null) {
+            flag.set(true);
+        }
+        File dir = getStoryAudioDir();
+        if (dir != null && id > 0) {
+            File target = new File(dir, "ep_" + id + ".mp3");
+            File tmp = new File(dir, "ep_" + id + ".mp3.tmp");
+            if (target.exists()) //noinspection ResultOfMethodCallIgnored
+                target.delete();
+            if (tmp.exists()) //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
         }
         JSObject ret = new JSObject();
         ret.put("success", true);
@@ -977,16 +1087,11 @@ public class DeenSystemPlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
-        pendingTtsTask = null;
-        if (ttsEngine != null) {
-            try {
-                ttsEngine.stop();
-                ttsEngine.shutdown();
-            } catch (Exception ignored) {
-            }
-            ttsEngine = null;
-            ttsReady = false;
+        for (AtomicBoolean flag : activeStoryDownloads.values()) {
+            flag.set(true);
         }
+        activeStoryDownloads.clear();
+        storyDownloadExecutor.shutdownNow();
         super.handleOnDestroy();
     }
 }

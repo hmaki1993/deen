@@ -17,6 +17,8 @@ import { getCategories } from './api/azkar.js';
 import { getTasbeehState } from './api/tasbeeh.js';
 import { initFastTap } from './utils/fast-tap.js';
 import { syncWidgetLang } from './i18n/index.js';
+import { initStoryAudioBar } from './components/story-audio-bar.js';
+import { initStoriesOfflineState } from './api/stories.js';
 
 // Pages
 import { render as renderHome, activate as activateHome, deactivate as deactivateHome, cleanup as cleanupHome } from './pages/home.js';
@@ -276,6 +278,8 @@ function initApp() {
   }
 
   initRouter(pageContainer);
+  initStoryAudioBar();
+  initStoriesOfflineState().catch(() => {});
   try {
     const savedTheme = localStorage.getItem('deen_home_clock_style');
     if (savedTheme) {

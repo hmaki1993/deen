@@ -1,20 +1,27 @@
 /**
  * دين (Deen) — قارئ قصة النبي
- * Powered by mohammed-2-5/islamic-library-data (Adult & Kids) + 4i8/QuranBot Sheikh MP3s + Offline TTS.
+ * On-demand offline stories (mohammed-2-5/islamic-library-data) + real Sheikh MP3s (4i8/QuranBot).
+ * Zero AI/TTS robotic voice — real human Sheikh recitations only.
  */
 
 import { getLang } from '../i18n/index.js';
 import {
   PROPHETS_INDEX,
   getProphetMetaById,
-  loadProphetStory,
+  getOfflineProphetStory,
+  downloadProphetStory,
   loadProphetsAudio,
   parseQuranRef,
   storyAudioPlayer,
-  formatAudioClock,
+  initStoriesOfflineState,
+  subscribeOfflineState,
+  isAudioDownloaded,
+  getAudioDownloadProgress,
+  downloadAudioEpisode,
+  cancelAudioDownload,
+  deleteAudioEpisode,
 } from '../api/stories.js';
 import { isStoryRead, toggleStoryRead, saveLastReadStory } from '../utils/storage.js';
-import { storyNarrator } from '../utils/story-tts.js';
 import { formatNum, escapeHtml } from '../utils/helpers.js';
 import { showToast } from '../utils/toast.js';
 
@@ -23,10 +30,14 @@ const STORY_AUDIENCE_KEY = 'deen-story-audience';
 
 const PLAY_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20"/></svg>';
 const PAUSE_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>';
-const SPEAKER_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+const DL_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
+const SAVED_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>';
 
 let isMounted = false;
 let unsubMp3 = null;
+let unsubOffline = null;
+let confirmEpKey = null;
+let confirmEpTimer = null;
 
 function getSavedAudience() {
   try {
@@ -70,15 +81,11 @@ export async function render(container, storyId) {
             <button type="button" id="story-fs-dec" class="mushaf-tafsir-fs-btn" ${fontSize <= 17 ? 'disabled' : ''}>A−</button>
             <button type="button" id="story-fs-inc" class="mushaf-tafsir-fs-btn" ${fontSize >= 28 ? 'disabled' : ''}>A+</button>
           </div>
-          <button type="button" id="story-listen-btn" class="story-listen-pill">
-            ${SPEAKER_SVG}
-            <span id="story-listen-label">${isAr ? 'قراءة صوتية' : 'Read Aloud'}</span>
-          </button>
         </div>
       </div>
 
       <div class="story-hero-card">
-        <div class="story-hero-card__meta">
+        <div class="story-hero-card__meta" id="story-hero-meta">
           <span>${isAr ? `النبي رقم ${formatNum(meta.order)}` : `Prophet #${meta.order}`}</span>
           ${meta.ululAzm ? `<span>•</span><span class="story-hero-card__ulul">${isAr ? 'من أولي العزم' : 'Ulul Azm'}</span>` : ''}
         </div>
@@ -98,7 +105,7 @@ export async function render(container, storyId) {
       <div id="story-sheikh-audio-slot"></div>
 
       <div class="story-chapters" id="story-chapters">
-        <div class="loading-spinner"><div class="spinner"></div><p>${isAr ? 'جاري تحميل الفصول...' : 'Loading chapters...'}</p></div>
+        <div class="loading-spinner"><div class="spinner"></div><p>${isAr ? 'جاري التحقق من التخزين المحلي...' : 'Checking offline storage...'}</p></div>
       </div>
 
       <div class="story-footer-actions">
@@ -118,60 +125,6 @@ export async function render(container, storyId) {
               ? `<a href="#/stories/${nextProphet.id}" class="story-nav-card story-nav-card--next">${isAr ? 'التالي:' : 'Next:'} <strong>${escapeHtml(isAr ? nextProphet.nameAr : nextProphet.nameEn)}</strong></a>`
               : '<span></span>'
           }
-        </div>
-      </div>
-
-      <div class="story-tts-bar hidden" id="story-tts-bar" dir="${dir}">
-        <div class="story-tts-bar__info">
-          <span class="story-tts-bar__dot" aria-hidden="true"></span>
-          <span class="story-tts-bar__title" id="story-tts-title"></span>
-        </div>
-        <div class="story-tts-bar__controls">
-          <button type="button" id="story-tts-prev" class="story-tts-btn" aria-label="${isAr ? 'الفصل السابق' : 'Previous'}">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="${isAr ? 'M5 12l10-7v14zm11-7h2v14h-2z' : 'M6 5h2v14H6zm3 7l10-7v14z'}"/></svg>
-          </button>
-          <button type="button" id="story-tts-play" class="story-tts-btn story-tts-btn--main" aria-label="${isAr ? 'تشغيل / إيقاف مؤقت' : 'Play / Pause'}">
-            ${PAUSE_SVG}
-          </button>
-          <button type="button" id="story-tts-next" class="story-tts-btn" aria-label="${isAr ? 'الفصل التالي' : 'Next'}">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="${isAr ? 'M6 5h2v14H6zm3 7l10-7v14z' : 'M5 12l10-7v14zm11-7h2v14h-2z'}"/></svg>
-          </button>
-          <button type="button" id="story-tts-speed" class="story-tts-speed" aria-label="${isAr ? 'سرعة القراءة' : 'Speed'}">1.0×</button>
-          <button type="button" id="story-tts-stop" class="story-tts-btn" aria-label="${isAr ? 'إغلاق الصوت' : 'Stop'}">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
-          </button>
-        </div>
-      </div>
-
-      <div class="story-mp3-bar hidden" id="story-mp3-bar" dir="${dir}">
-        <div class="story-mp3-bar__top">
-          <div class="story-mp3-bar__info">
-            <span class="story-tts-bar__dot" id="story-mp3-dot" aria-hidden="true"></span>
-            <div class="story-mp3-bar__titles">
-              <span class="story-mp3-bar__title" id="story-mp3-title"></span>
-              <span class="story-mp3-bar__sub" id="story-mp3-sub"></span>
-            </div>
-          </div>
-          <div class="story-tts-bar__controls">
-            <button type="button" id="story-mp3-prev" class="story-tts-btn" aria-label="${isAr ? 'السابق' : 'Previous'}">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="${isAr ? 'M5 12l10-7v14zm11-7h2v14h-2z' : 'M6 5h2v14H6zm3 7l10-7v14z'}"/></svg>
-            </button>
-            <button type="button" id="story-mp3-play" class="story-tts-btn story-tts-btn--main" aria-label="${isAr ? 'تشغيل / إيقاف' : 'Play / Pause'}">
-              ${PAUSE_SVG}
-            </button>
-            <button type="button" id="story-mp3-next" class="story-tts-btn" aria-label="${isAr ? 'التالي' : 'Next'}">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="${isAr ? 'M6 5h2v14H6zm3 7l10-7v14z' : 'M5 12l10-7v14zm11-7h2v14h-2z'}"/></svg>
-            </button>
-            <button type="button" id="story-mp3-speed" class="story-tts-speed" aria-label="${isAr ? 'السرعة' : 'Speed'}">1×</button>
-            <button type="button" id="story-mp3-stop" class="story-tts-btn" aria-label="${isAr ? 'إغلاق' : 'Close'}">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
-            </button>
-          </div>
-        </div>
-        <div class="story-mp3-bar__seek" dir="ltr">
-          <span class="story-mp3-bar__time" id="story-mp3-cur">00:00</span>
-          <input type="range" id="story-mp3-range" class="story-mp3-bar__range" min="0" max="100" value="0" />
-          <span class="story-mp3-bar__time" id="story-mp3-dur">00:00</span>
         </div>
       </div>
     </div>
@@ -201,131 +154,127 @@ export async function render(container, storyId) {
     }
   });
 
-  // TTS Bar bindings
-  const ttsBar = document.getElementById('story-tts-bar');
-  const ttsTitle = document.getElementById('story-tts-title');
-  const ttsPlayBtn = document.getElementById('story-tts-play');
-  const ttsSpeedBtn = document.getElementById('story-tts-speed');
-  const listenBtn = document.getElementById('story-listen-btn');
-  const listenLabel = document.getElementById('story-listen-label');
-  let lastScrolledSeg = -1;
-  let currentSegments = [];
-
-  const syncNarrationUI = (state) => {
-    if (!isMounted) return;
-    if (ttsBar) ttsBar.classList.toggle('hidden', !state.isActive);
-    if (ttsTitle) ttsTitle.textContent = state.segmentTitle || meta.nameAr;
-    if (ttsPlayBtn) ttsPlayBtn.innerHTML = state.isPlaying ? PAUSE_SVG : PLAY_SVG;
-    if (ttsSpeedBtn) ttsSpeedBtn.textContent = `${state.rate}×`;
-    if (listenBtn) listenBtn.classList.toggle('is-active', state.isActive);
-    if (listenLabel) {
-      listenLabel.textContent = state.isActive
-        ? (state.isPaused ? (isAr ? 'متوقف' : 'Paused') : (isAr ? 'جاري القراءة' : 'Playing'))
-        : (isAr ? 'قراءة صوتية' : 'Read Aloud');
-    }
-    container.querySelectorAll('.story-chapter[data-seg-idx]').forEach((el) => {
-      const segIdx = parseInt(el.dataset.segIdx, 10);
-      el.classList.toggle('is-speaking', state.isActive && segIdx === state.segmentIndex);
-    });
-    if (state.isActive && state.segmentIndex !== lastScrolledSeg) {
-      lastScrolledSeg = state.segmentIndex;
-      const activeEl = container.querySelector(`.story-chapter[data-seg-idx="${state.segmentIndex}"]`);
-      if (activeEl) activeEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    } else if (!state.isActive) {
-      lastScrolledSeg = -1;
-    }
-  };
-
-  const startNarrationAt = (segIdx = 0) => {
-    if (!currentSegments.length) return;
-    storyAudioPlayer.stop();
-    storyNarrator.start(currentSegments, segIdx, syncNarrationUI);
-  };
-
-  listenBtn?.addEventListener('click', () => {
-    const st = storyNarrator.getState();
-    if (st.isActive) {
-      storyNarrator.togglePause();
-    } else {
-      startNarrationAt(0);
-    }
-  });
-  ttsPlayBtn?.addEventListener('click', () => storyNarrator.togglePause());
-  document.getElementById('story-tts-prev')?.addEventListener('click', () => storyNarrator.prev());
-  document.getElementById('story-tts-next')?.addEventListener('click', () => storyNarrator.next());
-  ttsSpeedBtn?.addEventListener('click', () => storyNarrator.cycleRate());
-  document.getElementById('story-tts-stop')?.addEventListener('click', () => storyNarrator.stop());
-
-  // Sheikh MP3 Bar bindings
-  const mp3Bar = document.getElementById('story-mp3-bar');
-  const mp3Title = document.getElementById('story-mp3-title');
-  const mp3Sub = document.getElementById('story-mp3-sub');
-  const mp3Play = document.getElementById('story-mp3-play');
-  const mp3Speed = document.getElementById('story-mp3-speed');
-  const mp3Cur = document.getElementById('story-mp3-cur');
-  const mp3Dur = document.getElementById('story-mp3-dur');
-  const mp3Range = document.getElementById('story-mp3-range');
-  const mp3Dot = document.getElementById('story-mp3-dot');
-  let isSeeking = false;
   let matchingEpisodes = [];
+  const audioSlot = document.getElementById('story-sheikh-audio-slot');
 
-  const syncMp3UI = (st) => {
-    if (!isMounted || !mp3Bar) return;
-    mp3Bar.classList.toggle('hidden', !st.isActive);
-    if (st.isActive && st.episode) {
-      if (mp3Title) mp3Title.textContent = st.episode.title;
-      if (mp3Sub) {
-        mp3Sub.textContent = st.isLoading
-          ? (isAr ? 'جاري التحميل...' : 'Loading...')
-          : (st.episode.sheikh === 'طارق السويدان' ? 'د. طارق السويدان' : `الشيخ ${st.episode.sheikh}`);
-      }
-      if (mp3Play) mp3Play.innerHTML = st.isPlaying ? PAUSE_SVG : PLAY_SVG;
-      if (mp3Speed) mp3Speed.textContent = `${st.rate}×`;
-      if (mp3Dot) mp3Dot.classList.toggle('is-loading', st.isLoading);
-      if (mp3Cur) mp3Cur.textContent = formatAudioClock(st.currentTime);
-      if (mp3Dur) mp3Dur.textContent = formatAudioClock(st.duration);
-      if (mp3Range && !isSeeking) {
-        const pct = st.duration > 0 ? Math.min(100, Math.round((st.currentTime / st.duration) * 1000) / 10) : 0;
-        mp3Range.value = String(pct);
-      }
-    }
+  const renderSheikhStrip = () => {
+    if (!isMounted || !audioSlot || !matchingEpisodes.length) return;
+    const st = storyAudioPlayer.getState();
     const activeId = st.isActive && st.episode ? st.episode.id : -1;
-    container.querySelectorAll('.story-sheikh-ep').forEach((btn) => {
-      const on = Number(btn.dataset.epId) === activeId;
-      btn.classList.toggle('is-playing', on);
-      const iconEl = btn.querySelector('.story-audio-row__btn');
-      if (iconEl) iconEl.innerHTML = on && st.isPlaying ? PAUSE_SVG : PLAY_SVG;
-    });
+
+    audioSlot.innerHTML = `
+      <section class="story-sheikh-strip">
+        <div class="story-sheikh-strip__head">
+          <span>🎧 ${isAr ? 'استمع بصوت المشايخ (MP3)' : 'Listen to Scholars (MP3)'}</span>
+        </div>
+        <div class="story-sheikh-strip__list">
+          ${matchingEpisodes
+            .map((ep, eIdx) => {
+              const on = ep.id === activeId;
+              const sh = ep.sheikh === 'طارق السويدان' ? 'د. طارق السويدان' : `الشيخ ${ep.sheikh}`;
+              const saved = isAudioDownloaded(ep.id);
+              const prog = getAudioDownloadProgress(ep.id);
+              const isConfirm = confirmEpKey === `ep:${ep.id}`;
+
+              let dlContent = DL_SVG;
+              let dlCls = 'story-dl-btn';
+              if (prog) {
+                dlContent = `<span class="story-dl-pct">${prog.progress > 0 ? `${prog.progress}%` : '...'}</span>`;
+                dlCls += ' is-downloading';
+              } else if (saved) {
+                dlContent = isConfirm ? `<span class="story-dl-confirm">${isAr ? 'حذف؟' : 'Del?'}</span>` : SAVED_SVG;
+                dlCls += isConfirm ? ' is-saved is-confirm-del' : ' is-saved';
+              }
+
+              return `
+                <div class="story-sheikh-ep${on ? ' is-playing' : ''}" data-ep-id="${ep.id}" data-ep-idx="${eIdx}">
+                  <button type="button" class="story-sheikh-ep__main" data-play-ep-idx="${eIdx}">
+                    <div class="story-sheikh-ep__info">
+                      <span class="story-sheikh-ep__title">${escapeHtml(ep.title)}</span>
+                      <span class="story-sheikh-ep__sub">${escapeHtml(sh)}${saved ? (isAr ? ' • بدون إنترنت' : ' • Offline') : ''}</span>
+                    </div>
+                  </button>
+                  <div class="story-audio-row__actions">
+                    <button type="button" class="${dlCls}" data-dl-ep="${ep.id}" aria-label="${isAr ? 'تحميل الحلقة' : 'Download episode'}">
+                      ${dlContent}
+                    </button>
+                    <button type="button" class="story-audio-row__btn" data-play-ep-idx="${eIdx}" aria-label="${on && st.isPlaying ? (isAr ? 'إيقاف' : 'Pause') : (isAr ? 'تشغيل' : 'Play')}">
+                      ${on && st.isPlaying ? PAUSE_SVG : PLAY_SVG}
+                    </button>
+                  </div>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      </section>
+    `;
   };
 
-  unsubMp3 = storyAudioPlayer.subscribe(syncMp3UI);
-  mp3Play?.addEventListener('click', () => storyAudioPlayer.toggle());
-  document.getElementById('story-mp3-prev')?.addEventListener('click', () => storyAudioPlayer.prev());
-  document.getElementById('story-mp3-next')?.addEventListener('click', () => storyAudioPlayer.next());
-  mp3Speed?.addEventListener('click', () => storyAudioPlayer.cycleSpeed());
-  document.getElementById('story-mp3-stop')?.addEventListener('click', () => storyAudioPlayer.stop());
-  mp3Range?.addEventListener('pointerdown', () => { isSeeking = true; });
-  mp3Range?.addEventListener('change', (e) => {
-    isSeeking = false;
-    const st = storyAudioPlayer.getState();
-    if (st.duration > 0) {
-      const pct = parseFloat(e.target.value) || 0;
-      storyAudioPlayer.seek((pct / 100) * st.duration);
+  audioSlot?.addEventListener('click', async (e) => {
+    const dlBtn = e.target.closest('[data-dl-ep]');
+    if (dlBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const epId = Number(dlBtn.dataset.dlEp);
+      const ep = matchingEpisodes.find((x) => x.id === epId);
+      if (!ep) return;
+      if (getAudioDownloadProgress(epId)) {
+        await cancelAudioDownload(epId);
+        return;
+      }
+      if (isAudioDownloaded(epId)) {
+        const k = `ep:${epId}`;
+        if (confirmEpKey === k) {
+          if (confirmEpTimer) clearTimeout(confirmEpTimer);
+          confirmEpKey = null;
+          await deleteAudioEpisode(epId);
+          showToast(isAr ? 'تم حذف الملف الصوتي المحفوظ' : 'Saved audio removed', 'info', 1600);
+        } else {
+          if (confirmEpTimer) clearTimeout(confirmEpTimer);
+          confirmEpKey = k;
+          confirmEpTimer = setTimeout(() => {
+            confirmEpKey = null;
+            renderSheikhStrip();
+          }, 3000);
+          renderSheikhStrip();
+        }
+        return;
+      }
+      await downloadAudioEpisode(ep);
+      return;
     }
+
+    const playTarget = e.target.closest('[data-play-ep-idx]');
+    if (!playTarget) return;
+    const eIdx = parseInt(playTarget.dataset.playEpIdx, 10) || 0;
+    storyAudioPlayer.playList(matchingEpisodes, eIdx);
   });
 
-  // Load prophet JSON + Sheikh audio in parallel
+  unsubMp3 = storyAudioPlayer.subscribe(() => {
+    renderSheikhStrip();
+  });
+
+  unsubOffline = subscribeOfflineState(() => {
+    renderSheikhStrip();
+  });
+
+  // Chapters & On-demand download card
   let storyData = null;
+
+  const markHeroOfflineBadge = () => {
+    const heroMeta = document.getElementById('story-hero-meta');
+    if (!heroMeta || heroMeta.querySelector('.story-hero-card__offline')) return;
+    heroMeta.insertAdjacentHTML(
+      'beforeend',
+      `<span>•</span><span class="story-hero-card__offline">${isAr ? 'محفوظة بدون إنترنت ✓' : 'Saved offline ✓'}</span>`
+    );
+  };
+
   const renderChapters = () => {
     const chHost = document.getElementById('story-chapters');
     if (!chHost || !storyData) return;
     const list = (audience === 'kids' ? storyData.kids : storyData.adult) || storyData.adult || [];
-
-    currentSegments = list.map((ch, i) => ({
-      index: i,
-      title: isAr ? ch.titleAr : (ch.titleEn || ch.titleAr),
-      text: isAr ? ch.contentAr : (ch.contentEn || ch.contentAr),
-    }));
 
     chHost.innerHTML = list
       .map((ch, cIdx) => {
@@ -354,12 +303,9 @@ export async function render(container, storyId) {
           : '';
 
         return `
-          <section class="story-chapter" data-seg-idx="${cIdx}">
+          <section class="story-chapter">
             <div class="story-chapter__head">
               <h2 class="story-chapter__title">${isAr ? formatNum(cIdx + 1) : cIdx + 1}. ${escapeHtml(title)}</h2>
-              <button type="button" class="story-chapter__play" data-seg-idx="${cIdx}" aria-label="${isAr ? `استمع لفصل ${title}` : `Listen to ${title}`}">
-                ${PLAY_SVG}
-              </button>
             </div>
             <p class="story-chapter__body">${escapeHtml(body)}</p>
             ${refsHtml}
@@ -368,12 +314,43 @@ export async function render(container, storyId) {
         `;
       })
       .join('');
+  };
 
-    chHost.querySelectorAll('.story-chapter__play').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const segIdx = parseInt(btn.dataset.segIdx, 10) || 0;
-        startNarrationAt(segIdx);
-      });
+  const renderDownloadPrompt = () => {
+    const chHost = document.getElementById('story-chapters');
+    if (!chHost) return;
+    chHost.innerHTML = `
+      <div class="story-download-card">
+        <div class="story-download-card__icon" aria-hidden="true">${DL_SVG}</div>
+        <h3 class="story-download-card__title">${isAr ? 'القصة غير محملة بعد' : 'Story not downloaded yet'}</h3>
+        <p class="story-download-card__sub">
+          ${isAr
+            ? 'حمّل القصة مرة واحدة لتبقى محفوظة وتعمل معك دائماً بدون إنترنت (للكبار والأطفال)'
+            : 'Download once to save permanently on your device and read anytime offline (Adults & Kids)'}
+        </p>
+        <button type="button" id="story-download-now" class="story-download-card__cta">
+          ${isAr ? 'تحميل القصة الآن' : 'Download Story Now'}
+        </button>
+      </div>
+    `;
+
+    document.getElementById('story-download-now')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = isAr ? 'جاري التحميل...' : 'Downloading...';
+      try {
+        const downloaded = await downloadProphetStory(meta.id);
+        if (!isMounted || !downloaded) return;
+        storyData = downloaded;
+        markHeroOfflineBadge();
+        renderChapters();
+        showToast(isAr ? 'تم حفظ القصة بدون إنترنت ✓' : 'Story saved offline ✓', 'success', 1800);
+      } catch {
+        if (!isMounted) return;
+        btn.disabled = false;
+        btn.textContent = isAr ? 'إعادة المحاولة' : 'Retry Download';
+        showToast(isAr ? 'تعذر التحميل — تأكد من الاتصال بالإنترنت' : 'Download failed — check internet', 'error', 2500);
+      }
     });
   };
 
@@ -387,73 +364,48 @@ export async function render(container, storyId) {
     document.querySelectorAll('#story-audience-switch [data-aud]').forEach((b) => {
       b.classList.toggle('active', b.dataset.aud === audience);
     });
-    storyNarrator.stop();
-    renderChapters();
+    if (storyData) renderChapters();
   });
 
   try {
-    const [loadedStory, loadedAudio] = await Promise.all([
-      loadProphetStory(meta.id),
+    const [, offlineStory, loadedAudio] = await Promise.all([
+      initStoriesOfflineState().catch(() => {}),
+      getOfflineProphetStory(meta.id),
       meta.audioIds?.length ? loadProphetsAudio().catch(() => []) : Promise.resolve([]),
     ]);
     if (!isMounted) return;
-    storyData = loadedStory;
-    renderChapters();
 
     if (meta.audioIds?.length && loadedAudio.length) {
       matchingEpisodes = meta.audioIds
         .map((id) => loadedAudio.find((ep) => ep.id === id))
         .filter(Boolean);
-      const audioSlot = document.getElementById('story-sheikh-audio-slot');
-      if (audioSlot && matchingEpisodes.length) {
-        const st = storyAudioPlayer.getState();
-        const activeId = st.isActive && st.episode ? st.episode.id : -1;
-        audioSlot.innerHTML = `
-          <section class="story-sheikh-strip">
-            <div class="story-sheikh-strip__head">
-              <span>🎧 ${isAr ? 'استمع بصوت المشايخ (MP3)' : 'Listen to Scholars (MP3)'}</span>
-            </div>
-            <div class="story-sheikh-strip__list">
-              ${matchingEpisodes
-                .map((ep, eIdx) => {
-                  const on = ep.id === activeId;
-                  const sh = ep.sheikh === 'طارق السويدان' ? 'د. طارق السويدان' : `الشيخ ${ep.sheikh}`;
-                  return `
-                    <button type="button" class="story-sheikh-ep${on ? ' is-playing' : ''}" data-ep-id="${ep.id}" data-ep-idx="${eIdx}">
-                      <div class="story-sheikh-ep__info">
-                        <span class="story-sheikh-ep__title">${escapeHtml(ep.title)}</span>
-                        <span class="story-sheikh-ep__sub">${escapeHtml(sh)}</span>
-                      </div>
-                      <span class="story-audio-row__btn" aria-hidden="true">${on && st.isPlaying ? PAUSE_SVG : PLAY_SVG}</span>
-                    </button>
-                  `;
-                })
-                .join('')}
-            </div>
-          </section>
-        `;
-        audioSlot.addEventListener('click', (e) => {
-          const btn = e.target.closest('.story-sheikh-ep[data-ep-idx]');
-          if (!btn) return;
-          const eIdx = parseInt(btn.dataset.epIdx, 10) || 0;
-          storyAudioPlayer.playList(matchingEpisodes, eIdx);
-        });
-      }
+      renderSheikhStrip();
+    }
+
+    if (offlineStory) {
+      storyData = offlineStory;
+      markHeroOfflineBadge();
+      renderChapters();
+    } else {
+      renderDownloadPrompt();
     }
   } catch {
     if (!isMounted) return;
-    const chHost = document.getElementById('story-chapters');
-    if (chHost) {
-      chHost.innerHTML = `<p class="empty-state">${isAr ? 'تعذر تحميل القصة' : 'Failed to load story'}</p>`;
-    }
+    renderDownloadPrompt();
   }
 }
 
 export function cleanup() {
   isMounted = false;
+  if (confirmEpTimer) clearTimeout(confirmEpTimer);
+  confirmEpTimer = null;
+  confirmEpKey = null;
   if (unsubMp3) {
     unsubMp3();
     unsubMp3 = null;
   }
-  storyNarrator.stop();
+  if (unsubOffline) {
+    unsubOffline();
+    unsubOffline = null;
+  }
 }

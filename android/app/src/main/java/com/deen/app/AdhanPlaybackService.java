@@ -409,7 +409,7 @@ public class AdhanPlaybackService extends Service implements SensorEventListener
             flipSensorRegistered = sensorManager.registerListener(
                 this,
                 accel,
-                SensorManager.SENSOR_DELAY_UI
+                SensorManager.SENSOR_DELAY_GAME
             );
         } catch (Exception ignored) {
         }
@@ -440,18 +440,18 @@ public class AdhanPlaybackService extends Service implements SensorEventListener
 
         // First require seeing the phone NOT face-down (upright / face-up / in hand)
         // so an Adhan starting while the phone is already lying face-down doesn't instantly self-cancel!
-        if (z > -4.5f) {
+        if (z > -3.0f) {
             sawNotFaceDown = true;
             faceDownSinceElapsedMs = 0L;
             return;
         }
 
-        boolean isFaceDown = (z < -6.8f) && (Math.abs(x) < 6.5f) && (Math.abs(y) < 6.5f);
+        boolean isFaceDown = (z < -6.0f);
         if (sawNotFaceDown && isFaceDown) {
             long now = SystemClock.elapsedRealtime();
             if (faceDownSinceElapsedMs == 0L) {
                 faceDownSinceElapsedMs = now;
-            } else if (now - faceDownSinceElapsedMs >= 450L) {
+            } else if (now - faceDownSinceElapsedMs >= 150L) {
                 stopEverythingAndFinish();
             }
         } else {
