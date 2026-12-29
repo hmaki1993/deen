@@ -22,7 +22,7 @@ import { initStoriesOfflineState } from './api/stories.js';
 
 // Pages
 import { render as renderHome, activate as activateHome, deactivate as deactivateHome, cleanup as cleanupHome } from './pages/home.js';
-import { render as renderQuranList, activate as activateQuranList, cleanup as cleanupQuranList } from './pages/quran-list.js';
+import { render as renderQuranList, activate as activateQuranList, deactivate as deactivateQuranList, cleanup as cleanupQuranList } from './pages/quran-list.js';
 import { render as renderQuranReader, cleanup as cleanupQuranReader } from './pages/quran-reader.js';
 import { render as renderMushafReader, cleanup as cleanupMushafReader } from './pages/mushaf-reader.js';
 import { render as renderAzkarList, activate as activateAzkarList } from './pages/azkar-list.js';
@@ -196,6 +196,7 @@ function initApp() {
     keepAlive: true,
     render: renderQuranList,
     onActivate: activateQuranList,
+    onDeactivate: deactivateQuranList,
     cleanup: cleanupQuranList,
   });
 

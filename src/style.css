@@ -12018,3 +12018,11 @@ body.story-audio-active #page-container {
 .quran-history-row__del:active {
   background: color-mix(in srgb, var(--text-primary) 10%, transparent);
 }
+
+#quran-search-toggle .quran-icon-btn__dot {
+  display: none;
+}
+
+#quran-search-toggle.has-history .quran-icon-btn__dot {
+  display: block;
+}

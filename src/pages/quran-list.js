@@ -630,7 +630,7 @@ export function render(container) {
           <button
             type="button"
             id="quran-search-toggle"
-            class="quran-icon-btn quran-top-btn"
+            class="quran-icon-btn quran-top-btn${getQuranSearchHistory().length > 0 ? ' has-history' : ''}"
             aria-label="${escapeHtml(t('quran_search'))}"
             title="${escapeHtml(t('quran_search'))}"
             aria-expanded="false"
@@ -640,6 +640,7 @@ export function render(container) {
               <circle cx="11" cy="11" r="7.5"/>
               <path d="M20 20l-3.5-3.5"/>
             </svg>
+            <span class="quran-icon-btn__dot" aria-hidden="true"></span>
           </button>
         </div>
       </div>
@@ -834,6 +835,31 @@ export function render(container) {
 
   // Delegated bookmark delete inside list
   const listEl = document.getElementById('surah-list');
+  // Save search history reliably on capture phase when tapping any surah/rub result while searching
+  listEl?.addEventListener(
+    'click',
+    (e) => {
+      if (e.target.closest('.bookmark-card__delete')) return;
+      const card = e.target.closest('a.surah-card[href^="#/quran/"]');
+      if (!card) return;
+      const q = (document.getElementById('surah-search')?.value || '').trim();
+      const href = card.getAttribute('href') || '';
+      const m = href.match(/^#\/quran\/(\d+)(?:\/(\d+))?$/);
+      if (m && m[2]) {
+        const sNum = parseInt(m[1], 10);
+        const aNum = parseInt(m[2], 10);
+        if (Number.isFinite(sNum)) {
+          window.__deenSpotlightAyah = { surahNum: sNum, ayahNum: aNum };
+        }
+      }
+      if (q.length >= 2) {
+        addQuranSearchHistory({ type: 'query', query: q });
+        syncSearchHistoryDot();
+      }
+    },
+    true
+  );
+
   listEl?.addEventListener('click', (e) => {
     const delBtn = e.target.closest('.bookmark-card__delete');
     if (!delBtn) return;
@@ -942,17 +968,23 @@ export function render(container) {
     `;
   };
 
+  const syncSearchHistoryDot = () => {
+    searchToggleBtn?.classList.toggle('has-history', getQuranSearchHistory().length > 0);
+  };
+
   historyBox?.addEventListener('click', (e) => {
     const delBtn = e.target.closest('[data-del-history]');
     if (delBtn) {
       e.preventDefault();
       e.stopPropagation();
       removeQuranSearchHistory(delBtn.dataset.delHistory);
+      syncSearchHistoryDot();
       renderSearchHistory();
       return;
     }
     if (e.target.closest('#quran-history-clear-all')) {
       clearQuranSearchHistory();
+      syncSearchHistoryDot();
       renderSearchHistory();
       return;
     }
@@ -977,26 +1009,31 @@ export function render(container) {
     }
   });
 
-  ayahResultsBox?.addEventListener('click', (e) => {
-    const card = e.target.closest('.ayah-search-card');
-    if (!card) return;
-    const surah = parseInt(card.dataset.surah, 10);
-    const ayah = parseInt(card.dataset.ayah, 10) || 1;
-    const page = parseInt(card.dataset.page, 10) || 1;
-    if (Number.isFinite(surah)) {
-      window.__deenSpotlightAyah = { surahNum: surah, ayahNum: ayah };
-      addQuranSearchHistory({
-        type: 'ayah',
-        query: (searchInput?.value || '').trim(),
-        surah,
-        ayah,
-        page,
-        surahName: card.dataset.surahAr || '',
-        surahEn: card.dataset.surahEn || '',
-        text: card.dataset.text || '',
-      });
-    }
-  });
+  ayahResultsBox?.addEventListener(
+    'click',
+    (e) => {
+      const card = e.target.closest('.ayah-search-card');
+      if (!card) return;
+      const surah = parseInt(card.dataset.surah, 10);
+      const ayah = parseInt(card.dataset.ayah, 10) || 1;
+      const page = parseInt(card.dataset.page, 10) || 1;
+      if (Number.isFinite(surah)) {
+        window.__deenSpotlightAyah = { surahNum: surah, ayahNum: ayah };
+        addQuranSearchHistory({
+          type: 'ayah',
+          query: (searchInput?.value || '').trim(),
+          surah,
+          ayah,
+          page,
+          surahName: card.dataset.surahAr || '',
+          surahEn: card.dataset.surahEn || '',
+          text: card.dataset.text || '',
+        });
+        syncSearchHistoryDot();
+      }
+    },
+    true
+  );
 
   const syncClearBtn = () => {
     if (!searchClearBtn || !searchInput) return;
@@ -1049,8 +1086,16 @@ export function render(container) {
       const q = (searchInput.value || '').trim();
       if (q.length >= 2) {
         addQuranSearchHistory({ type: 'query', query: q });
+        syncSearchHistoryDot();
         renderCurrentTab(q);
       }
+    }
+  });
+  searchInput?.addEventListener('search', () => {
+    const q = (searchInput.value || '').trim();
+    if (q.length >= 2) {
+      addQuranSearchHistory({ type: 'query', query: q });
+      syncSearchHistoryDot();
     }
   });
   searchInput?.addEventListener('input', (e) => {
@@ -1163,6 +1208,10 @@ export function activate() {
   if (khatmahSlot) {
     khatmahSlot.innerHTML = buildKhatmahMarkup(isAr);
   }
+  const searchToggleBtn = document.getElementById('quran-search-toggle');
+  if (searchToggleBtn) {
+    searchToggleBtn.classList.toggle('has-history', getQuranSearchHistory().length > 0);
+  }
   const bookmarksCount = getBookmarks().length;
   const tabBtn = document.getElementById('quran-tab-bookmarks');
   if (tabBtn) {
@@ -1176,6 +1225,45 @@ export function activate() {
     renderBookmarksList(q);
   }
   warmLikelyQuranPages();
+}
+
+export function deactivate() {
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = null;
+  }
+  ayahSearchSeq++;
+
+  const searchBox = document.getElementById('quran-search-box');
+  const searchToggleBtn = document.getElementById('quran-search-toggle');
+  const searchInput = document.getElementById('surah-search');
+  const searchClearBtn = document.getElementById('surah-search-clear');
+  const historyBox = document.getElementById('quran-search-history');
+  const ayahResultsBox = document.getElementById('ayah-search-results');
+
+  if (searchBox) searchBox.classList.remove('is-open');
+  if (searchToggleBtn) {
+    searchToggleBtn.classList.remove('is-active');
+    searchToggleBtn.setAttribute('aria-expanded', 'false');
+    searchToggleBtn.classList.toggle('has-history', getQuranSearchHistory().length > 0);
+  }
+  if (historyBox) {
+    historyBox.classList.add('hidden');
+    historyBox.innerHTML = '';
+  }
+  if (ayahResultsBox) ayahResultsBox.innerHTML = '';
+  if (searchClearBtn) searchClearBtn.classList.remove('is-visible');
+
+  if (searchInput) {
+    const hadText = Boolean(searchInput.value);
+    searchInput.value = '';
+    searchInput.blur();
+    if (hadText) {
+      if (activeTab === 'juz') renderJuzList('', true);
+      else if (activeTab === 'bookmarks') renderBookmarksList('', true);
+      else renderSurahList(allSurahs, false, true);
+    }
+  }
 }
 
 function getFullJuzHtml() {
