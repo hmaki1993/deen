@@ -1,7 +1,7 @@
 /**
- * دين (Deen) — Play-Protect-Safe In-App Update Checker
- * Checks version.json on GitHub master and presents an iOS bottom sheet
- * linking to the signed release APK in the system browser.
+ * دين (Deen) — In-App Updater
+ * Checks version.json on GitHub master, downloads the signed APK directly
+ * inside the app with live progress, and triggers Android's native installer.
  */
 
 import { Capacitor } from '@capacitor/core';
@@ -16,6 +16,12 @@ const UPDATE_MANIFEST_URLS = [
 
 const DISMISS_KEY = 'deen_update_dismissed_v1';
 const DISMISS_TTL_MS = 24 * 60 * 60 * 1000;
+
+function formatMb(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n <= 0) return '0.0';
+  return (n / (1024 * 1024)).toFixed(1);
+}
 
 async function getInstalledVersion() {
   if (Capacitor.isNativePlatform() && Capacitor.Plugins?.DeenSystem?.getAppVersion) {
@@ -91,6 +97,7 @@ function showUpdateSheet(remote, current) {
   const mandatory = Boolean(remote.mandatory);
   const notesRaw = isAr ? remote.notesAr : (remote.notesEn || remote.notesAr);
   const notes = Array.isArray(notesRaw) ? notesRaw.filter(Boolean) : [];
+  const url = String(remote.downloadUrl || '').trim();
 
   document.getElementById('deen-update-backdrop')?.remove();
 
@@ -124,6 +131,17 @@ function showUpdateSheet(remote, current) {
 
       ${notesHtml}
 
+      <div id="update-progress-box" class="update-sheet__progress hidden">
+        <div class="update-sheet__progress-top">
+          <span id="update-progress-label">${isAr ? 'جاري التحميل...' : 'Downloading...'}</span>
+          <span id="update-progress-pct" dir="ltr">0%</span>
+        </div>
+        <div class="update-sheet__bar">
+          <div id="update-progress-fill" class="update-sheet__bar-fill" style="width: 0%;"></div>
+        </div>
+        <div id="update-progress-meta" class="update-sheet__progress-meta" dir="ltr"></div>
+      </div>
+
       <button type="button" id="update-sheet-cta" class="perms-sheet__cta">${isAr ? 'تحديث الآن' : 'Update Now'}</button>
       ${
         mandatory
@@ -135,37 +153,210 @@ function showUpdateSheet(remote, current) {
 
   document.body.appendChild(backdrop);
 
+  const ctaBtn = backdrop.querySelector('#update-sheet-cta');
+  const laterBtn = backdrop.querySelector('#update-sheet-later');
+  const progressBox = backdrop.querySelector('#update-progress-box');
+  const progressLabel = backdrop.querySelector('#update-progress-label');
+  const progressPct = backdrop.querySelector('#update-progress-pct');
+  const progressFill = backdrop.querySelector('#update-progress-fill');
+  const progressMeta = backdrop.querySelector('#update-progress-meta');
+
+  let mode = 'idle'; // 'idle' | 'downloading' | 'needs_perm' | 'ready'
+  let nativeSub = null;
+  let permReturnHandler = null;
+
+  const cleanupListeners = () => {
+    try { nativeSub?.remove?.(); } catch {}
+    nativeSub = null;
+    if (permReturnHandler) {
+      document.removeEventListener('visibilitychange', permReturnHandler);
+      permReturnHandler = null;
+    }
+  };
+
   const closeSheet = () => {
+    cleanupListeners();
     backdrop.classList.add('is-closing');
     setTimeout(() => backdrop.remove(), 220);
   };
 
-  backdrop.querySelector('#update-sheet-cta')?.addEventListener('click', async () => {
-    const url = String(remote.downloadUrl || '').trim();
-    showToast(isAr ? 'جاري فتح رابط التحديث...' : 'Opening update download...', 'info', 2200);
-    try {
-      if (Capacitor.isNativePlatform() && Capacitor.Plugins?.DeenSystem?.openExternalUrl) {
-        const res = await Capacitor.Plugins.DeenSystem.openExternalUrl({ url });
-        if (!res?.success) {
-          window.open(url, '_blank');
+  const DeenSystem = Capacitor.isNativePlatform() ? Capacitor.Plugins?.DeenSystem : null;
+
+  if (DeenSystem?.addListener) {
+    Promise.resolve(
+      DeenSystem.addListener('appUpdateProgress', (ev) => {
+        const status = String(ev?.status || '');
+        const pct = Math.max(0, Math.min(100, Number(ev?.progress) || 0));
+        const dl = Number(ev?.downloadedBytes) || 0;
+        const tot = Number(ev?.totalBytes) || 0;
+
+        if (status === 'downloading') {
+          mode = 'downloading';
+          progressBox?.classList.remove('hidden');
+          if (progressLabel) progressLabel.textContent = isAr ? 'جاري تحميل التحديث...' : 'Downloading update...';
+          if (progressPct) progressPct.textContent = `${pct}%`;
+          if (progressFill) progressFill.style.width = `${pct}%`;
+          if (progressMeta) {
+            progressMeta.textContent = tot > 0 ? `${formatMb(dl)} / ${formatMb(tot)} MB` : `${formatMb(dl)} MB`;
+          }
+          if (ctaBtn) {
+            ctaBtn.disabled = true;
+            ctaBtn.textContent = isAr ? 'جاري تحميل التحديث...' : 'Downloading update...';
+          }
+          if (laterBtn) laterBtn.textContent = isAr ? 'إلغاء التحميل' : 'Cancel Download';
+          return;
         }
-      } else {
-        window.open(url, '_blank');
+
+        if (status === 'needs_install_permission') {
+          mode = 'needs_perm';
+          progressBox?.classList.remove('hidden');
+          if (progressPct) progressPct.textContent = '100%';
+          if (progressFill) progressFill.style.width = '100%';
+          if (progressLabel) {
+            progressLabel.textContent = isAr
+              ? 'اسمح بالتثبيت من هذا المصدر لإكمال التحديث'
+              : 'Allow installing from this source to complete update';
+          }
+          if (ctaBtn) {
+            ctaBtn.disabled = false;
+            ctaBtn.textContent = isAr ? 'السماح بالتثبيت الآن' : 'Allow Install Now';
+          }
+          if (laterBtn) laterBtn.textContent = isAr ? 'لاحقاً' : 'Later';
+          return;
+        }
+
+        if (status === 'ready_to_install') {
+          mode = 'ready';
+          progressBox?.classList.remove('hidden');
+          if (progressPct) progressPct.textContent = '100%';
+          if (progressFill) progressFill.style.width = '100%';
+          if (progressLabel) {
+            progressLabel.textContent = isAr
+              ? 'تم التحميل — اضغط تثبيت في النافذة الظاهرة'
+              : 'Downloaded — tap Install in the prompt';
+          }
+          if (ctaBtn) {
+            ctaBtn.disabled = false;
+            ctaBtn.textContent = isAr ? 'تثبيت الآن' : 'Install Now';
+          }
+          if (laterBtn) laterBtn.textContent = isAr ? 'إغلاق' : 'Close';
+          return;
+        }
+
+        if (status === 'cancelled') {
+          mode = 'idle';
+          progressBox?.classList.add('hidden');
+          if (ctaBtn) {
+            ctaBtn.disabled = false;
+            ctaBtn.textContent = isAr ? 'تحديث الآن' : 'Update Now';
+          }
+          if (laterBtn) laterBtn.textContent = isAr ? 'لاحقاً' : 'Later';
+          return;
+        }
+
+        if (status === 'error') {
+          mode = 'idle';
+          if (progressLabel) {
+            progressLabel.textContent = isAr ? 'تعذر تحميل التحديث — حاول مرة أخرى' : 'Download failed — try again';
+          }
+          if (ctaBtn) {
+            ctaBtn.disabled = false;
+            ctaBtn.textContent = isAr ? 'إعادة المحاولة' : 'Retry';
+          }
+          if (laterBtn) laterBtn.textContent = isAr ? 'لاحقاً' : 'Later';
+          showToast(isAr ? 'تعذر تحميل التحديث، تأكد من الإنترنت' : 'Update download failed, check connection', 'error', 2600);
+        }
+      })
+    )
+      .then((handle) => {
+        nativeSub = handle;
+      })
+      .catch(() => {});
+  }
+
+  ctaBtn?.addEventListener('click', async () => {
+    if (mode === 'needs_perm' && DeenSystem?.openInstallPermissionSettings) {
+      if (!permReturnHandler) {
+        permReturnHandler = () => {
+          if (document.visibilityState !== 'visible') return;
+          document.removeEventListener('visibilitychange', permReturnHandler);
+          permReturnHandler = null;
+          DeenSystem.installDownloadedUpdate?.()
+            .then((r) => {
+              if (r?.launched) {
+                mode = 'ready';
+                if (progressLabel) {
+                  progressLabel.textContent = isAr
+                    ? 'تم التحميل — اضغط تثبيت في النافذة الظاهرة'
+                    : 'Downloaded — tap Install in the prompt';
+                }
+                if (ctaBtn) ctaBtn.textContent = isAr ? 'تثبيت الآن' : 'Install Now';
+              }
+            })
+            .catch(() => {});
+        };
+        document.addEventListener('visibilitychange', permReturnHandler);
       }
-    } catch {
-      window.open(url, '_blank');
+      await DeenSystem.openInstallPermissionSettings().catch(() => {});
+      return;
     }
+
+    if (mode === 'ready' && DeenSystem?.installDownloadedUpdate) {
+      const r = await DeenSystem.installDownloadedUpdate().catch(() => null);
+      if (r?.needsPermission) {
+        mode = 'needs_perm';
+        if (progressLabel) {
+          progressLabel.textContent = isAr
+            ? 'اسمح بالتثبيت من هذا المصدر لإكمال التحديث'
+            : 'Allow installing from this source to complete update';
+        }
+        if (ctaBtn) ctaBtn.textContent = isAr ? 'السماح بالتثبيت الآن' : 'Allow Install Now';
+      }
+      return;
+    }
+
+    if (DeenSystem?.downloadAndInstallUpdate) {
+      mode = 'downloading';
+      progressBox?.classList.remove('hidden');
+      if (progressLabel) progressLabel.textContent = isAr ? 'جاري بدء التحميل...' : 'Starting download...';
+      if (progressPct) progressPct.textContent = '0%';
+      if (progressFill) progressFill.style.width = '0%';
+      if (progressMeta) progressMeta.textContent = '';
+      if (ctaBtn) {
+        ctaBtn.disabled = true;
+        ctaBtn.textContent = isAr ? 'جاري تحميل التحديث...' : 'Downloading update...';
+      }
+      if (laterBtn) laterBtn.textContent = isAr ? 'إلغاء التحميل' : 'Cancel Download';
+
+      const res = await DeenSystem.downloadAndInstallUpdate({ url }).catch(() => null);
+      if (!res?.started) {
+        mode = 'idle';
+        if (ctaBtn) {
+          ctaBtn.disabled = false;
+          ctaBtn.textContent = isAr ? 'تحديث الآن' : 'Update Now';
+        }
+        if (laterBtn) laterBtn.textContent = isAr ? 'لاحقاً' : 'Later';
+      }
+      return;
+    }
+
+    // Web fallback
+    window.open(url, '_blank');
     if (!mandatory) closeSheet();
   });
 
-  backdrop.querySelector('#update-sheet-later')?.addEventListener('click', () => {
-    saveDismissal(remoteCode);
+  laterBtn?.addEventListener('click', async () => {
+    if (mode === 'downloading' && DeenSystem?.cancelUpdateDownload) {
+      await DeenSystem.cancelUpdateDownload().catch(() => {});
+      return;
+    }
+    if (!mandatory) saveDismissal(remoteCode);
     closeSheet();
   });
 
   if (!mandatory) {
     backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) {
+      if (e.target === backdrop && mode !== 'downloading') {
         saveDismissal(remoteCode);
         closeSheet();
       }

@@ -342,11 +342,9 @@ function initApp() {
     // Ignore native media listener errors on web
   }
   try {
-    const savedTheme = localStorage.getItem('deen_home_clock_style');
-    if (savedTheme) {
-      document.body.setAttribute('data-home-theme', savedTheme);
-      window.Capacitor?.Plugins?.Tasbeeh?.setWidgetClockStyle?.({ styleId: savedTheme }).catch?.(() => {});
-    }
+    const savedTheme = localStorage.getItem('deen_home_clock_style') || 'celestial_rings';
+    document.body.setAttribute('data-home-theme', savedTheme);
+    window.Capacitor?.Plugins?.Tasbeeh?.setWidgetClockStyle?.({ styleId: savedTheme }).catch?.(() => {});
     syncWidgetLang();
     window.Capacitor?.Plugins?.DeenSystem?.syncWidgetBookmarks?.({
       bookmarks: getBookmarks(),

@@ -11351,6 +11351,58 @@ body.home-no-scroll .tab-pane.is-active {
   background: var(--accent);
 }
 
+.update-sheet__progress {
+  margin: 4px 0 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.update-sheet__progress.hidden {
+  display: none;
+}
+
+.update-sheet__progress-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+#update-progress-pct {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.update-sheet__bar {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent);
+  overflow: hidden;
+}
+
+.update-sheet__bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 160ms ease;
+}
+
+.update-sheet__progress-meta {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
 /* ── GitHub Prophets Stories & Sheikh MP3s (iOS Borderless) ────────────────── */
 .stories-mode-switch,
 .story-audience-switch {

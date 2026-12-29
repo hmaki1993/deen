@@ -62,9 +62,7 @@ export function initTheme() {
     // Ignore
   }
 
-  if (saved === 'light' || saved === 'dark') {
-    setTheme(saved, true);
-  } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
+  if (saved === 'light') {
     setTheme('light', true);
   } else {
     setTheme('dark', true);

@@ -745,8 +745,8 @@ public final class TasbeehStore {
     public static synchronized String getWidgetClockStyle(Context context) {
         if (context == null) return "kohl_gold";
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        String val = prefs.getString(KEY_WIDGET_CLOCK_STYLE, "kohl_gold");
-        return (val != null && !val.trim().isEmpty()) ? val.trim() : "kohl_gold";
+        String val = prefs.getString(KEY_WIDGET_CLOCK_STYLE, "celestial_rings");
+        return (val != null && !val.trim().isEmpty()) ? val.trim() : "celestial_rings";
     }
 
     public static synchronized void setWidgetClockStyle(Context context, String styleId) {

@@ -73,7 +73,7 @@ function loadSavedClockStyle() {
   } catch {
     // Ignore storage errors
   }
-  return 'kohl_gold';
+  return 'celestial_rings';
 }
 
 let widgetClockSyncTimer = null;

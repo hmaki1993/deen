@@ -881,6 +881,9 @@ public class DeenSystemPlugin extends Plugin {
     // ─── Offline Story Sheikh Audio Downloader (Direct HTTP, No CORS) ───
     private final ExecutorService storyDownloadExecutor = Executors.newFixedThreadPool(2);
     private final ConcurrentHashMap<Integer, AtomicBoolean> activeStoryDownloads = new ConcurrentHashMap<>();
+    private final ExecutorService updateDownloadExecutor = Executors.newSingleThreadExecutor();
+    private final AtomicBoolean updateDownloadCancelled = new AtomicBoolean(false);
+    private volatile boolean updateDownloadRunning = false;
 
     private File getStoryAudioDir() {
         Context ctx = getContext();
@@ -1181,9 +1184,268 @@ public class DeenSystemPlugin extends Plugin {
         call.resolve(ret);
     }
 
+    private File getUpdateApkFile(Context ctx) {
+        if (ctx == null) return null;
+        File dir = new File(ctx.getCacheDir(), "updates");
+        if (!dir.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+        }
+        return new File(dir, "deen-update.apk");
+    }
+
+    private boolean canInstallPackages(Context ctx) {
+        if (ctx == null) return false;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true;
+        try {
+            return ctx.getPackageManager().canRequestPackageInstalls();
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void emitUpdateProgress(
+        String status,
+        int progress,
+        long downloadedBytes,
+        long totalBytes,
+        String errorMsg
+    ) {
+        JSObject ev = new JSObject();
+        ev.put("status", status);
+        ev.put("progress", progress);
+        ev.put("downloadedBytes", downloadedBytes);
+        ev.put("totalBytes", totalBytes);
+        if (errorMsg != null && !errorMsg.isEmpty()) {
+            ev.put("error", errorMsg);
+        }
+        notifyListeners("appUpdateProgress", ev);
+    }
+
+    private boolean launchApkInstaller(Context ctx, File apkFile) {
+        if (ctx == null || apkFile == null || !apkFile.exists()) return false;
+        try {
+            android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(
+                ctx,
+                ctx.getPackageName() + ".fileprovider",
+                apkFile
+            );
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(uri, "application/vnd.android.package-archive");
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            Activity act = getActivity();
+            if (act != null) {
+                act.runOnUiThread(() -> {
+                    try {
+                        act.startActivity(intent);
+                    } catch (Exception ignored) {
+                    }
+                });
+            } else {
+                ctx.startActivity(intent);
+            }
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    @PluginMethod
+    public void downloadAndInstallUpdate(PluginCall call) {
+        String url = call.getString("url", "");
+        JSObject ret = new JSObject();
+        if (url == null || !url.startsWith("https://") || updateDownloadRunning) {
+            ret.put("started", false);
+            call.resolve(ret);
+            return;
+        }
+
+        Context ctx = getContext();
+        File target = getUpdateApkFile(ctx);
+        if (ctx == null || target == null) {
+            ret.put("started", false);
+            call.resolve(ret);
+            return;
+        }
+
+        updateDownloadCancelled.set(false);
+        updateDownloadRunning = true;
+        ret.put("started", true);
+        call.resolve(ret);
+
+        File tmpFile = new File(target.getParentFile(), "deen-update.apk.tmp");
+        updateDownloadExecutor.execute(() -> {
+            HttpURLConnection conn = null;
+            try {
+                if (target.exists()) //noinspection ResultOfMethodCallIgnored
+                    target.delete();
+                if (tmpFile.exists()) //noinspection ResultOfMethodCallIgnored
+                    tmpFile.delete();
+
+                String currentUrl = url;
+                for (int redirects = 0; redirects < 6; redirects++) {
+                    URL u = new URL(currentUrl);
+                    conn = (HttpURLConnection) u.openConnection();
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(30000);
+                    conn.setRequestProperty("User-Agent", "DeenApp/1.1");
+                    int code = conn.getResponseCode();
+                    if (
+                        code == HttpURLConnection.HTTP_MOVED_TEMP
+                            || code == HttpURLConnection.HTTP_MOVED_PERM
+                            || code == HttpURLConnection.HTTP_SEE_OTHER
+                            || code == 307
+                            || code == 308
+                    ) {
+                        String loc = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        conn = null;
+                        if (loc == null || loc.isEmpty()) {
+                            throw new Exception("Invalid redirect location");
+                        }
+                        currentUrl = new URL(u, loc).toString();
+                        continue;
+                    }
+                    if (code < 200 || code >= 300) {
+                        throw new Exception("HTTP " + code);
+                    }
+                    break;
+                }
+
+                if (conn == null) {
+                    throw new Exception("Too many redirects");
+                }
+
+                long totalBytes = conn.getContentLengthLong();
+                long downloaded = 0L;
+                int lastPct = -1;
+                long lastEmitMs = 0L;
+
+                emitUpdateProgress("downloading", 0, 0L, totalBytes, null);
+
+                try (
+                    InputStream is = new BufferedInputStream(conn.getInputStream());
+                    FileOutputStream fos = new FileOutputStream(tmpFile)
+                ) {
+                    byte[] buf = new byte[16384];
+                    int read;
+                    while ((read = is.read(buf)) != -1) {
+                        if (updateDownloadCancelled.get()) {
+                            //noinspection ResultOfMethodCallIgnored
+                            tmpFile.delete();
+                            emitUpdateProgress("cancelled", 0, downloaded, totalBytes, null);
+                            return;
+                        }
+                        fos.write(buf, 0, read);
+                        downloaded += read;
+
+                        int pct = totalBytes > 0
+                            ? (int) Math.min(99L, (downloaded * 100L) / totalBytes)
+                            : 0;
+                        long now = System.currentTimeMillis();
+                        if (pct != lastPct || now - lastEmitMs >= 180L) {
+                            lastPct = pct;
+                            lastEmitMs = now;
+                            emitUpdateProgress("downloading", pct, downloaded, totalBytes, null);
+                        }
+                    }
+                    fos.flush();
+                }
+
+                if (downloaded < 1_000_000L || (totalBytes > 0 && downloaded < totalBytes)) {
+                    throw new Exception("Incomplete APK download");
+                }
+
+                if (!tmpFile.renameTo(target)) {
+                    throw new Exception("Failed to finalize APK file");
+                }
+
+                if (!canInstallPackages(ctx)) {
+                    emitUpdateProgress("needs_install_permission", 100, downloaded, totalBytes, null);
+                } else {
+                    launchApkInstaller(ctx, target);
+                    emitUpdateProgress("ready_to_install", 100, downloaded, totalBytes, null);
+                }
+            } catch (Exception e) {
+                if (tmpFile.exists()) //noinspection ResultOfMethodCallIgnored
+                    tmpFile.delete();
+                emitUpdateProgress("error", 0, 0L, 0L, e.getMessage());
+            } finally {
+                if (conn != null) conn.disconnect();
+                updateDownloadRunning = false;
+            }
+        });
+    }
+
+    @PluginMethod
+    public void cancelUpdateDownload(PluginCall call) {
+        updateDownloadCancelled.set(true);
+        JSObject ret = new JSObject();
+        ret.put("success", true);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void openInstallPermissionSettings(PluginCall call) {
+        JSObject ret = new JSObject();
+        try {
+            Context ctx = getContext();
+            if (ctx != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent intent = new Intent(
+                    android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + ctx.getPackageName())
+                );
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                Activity act = getActivity();
+                if (act != null) {
+                    act.runOnUiThread(() -> {
+                        try {
+                            act.startActivity(intent);
+                        } catch (Exception ignored) {
+                        }
+                    });
+                } else {
+                    ctx.startActivity(intent);
+                }
+                ret.put("success", true);
+                call.resolve(ret);
+                return;
+            }
+        } catch (Exception ignored) {
+        }
+        ret.put("success", false);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void installDownloadedUpdate(PluginCall call) {
+        Context ctx = getContext();
+        File apkFile = getUpdateApkFile(ctx);
+        JSObject ret = new JSObject();
+        if (ctx == null || apkFile == null || !apkFile.exists() || apkFile.length() < 1_000_000L) {
+            ret.put("launched", false);
+            ret.put("needsPermission", false);
+            call.resolve(ret);
+            return;
+        }
+        if (!canInstallPackages(ctx)) {
+            ret.put("launched", false);
+            ret.put("needsPermission", true);
+            call.resolve(ret);
+            return;
+        }
+        boolean ok = launchApkInstaller(ctx, apkFile);
+        ret.put("launched", ok);
+        ret.put("needsPermission", false);
+        call.resolve(ret);
+    }
+
     @Override
     protected void handleOnDestroy() {
         QuranAudioService.setMediaControlListener(null);
+        updateDownloadCancelled.set(true);
+        updateDownloadExecutor.shutdownNow();
         for (AtomicBoolean flag : activeStoryDownloads.values()) {
             flag.set(true);
         }
