@@ -18,9 +18,6 @@ import {
   selectAdhanVoice,
   previewAdhanVoice,
   stopAdhanVoice,
-  triggerTestAdhanNotification,
-  triggerTestPreReminderVoice,
-  triggerTestIqamahBanner,
   syncWidgetPrayerTimes,
   shiftHHMM,
   getSavedLocationLabel,
@@ -341,17 +338,8 @@ function renderAdhanSelectorCard() {
         }).join('')}
       </div>
 
-      <div class="adhan-settings-card__actions">
-        <button type="button" id="btn-test-adhan" class="btn btn--secondary adhan-test-btn">
-          🔔 ${t('adhan_test_btn')}
-        </button>
-        <button type="button" id="btn-test-pre-voice" class="btn btn--secondary adhan-test-btn">
-          🔊 ${getLang() === 'ar' ? 'تجربة تنبيه ١٠ دقائق' : 'Test 10m Voice'}
-        </button>
-        <button type="button" id="btn-test-iqamah" class="btn btn--secondary adhan-test-btn">
-          ✦ ${getLang() === 'ar' ? 'تجربة تنبيه الإقامة' : 'Test Iqamah'}
-        </button>
-        <button type="button" id="btn-stop-adhan" class="btn btn--secondary adhan-stop-btn hidden">
+      <div class="adhan-settings-card__actions hidden" id="adhan-stop-actions">
+        <button type="button" id="btn-stop-adhan" class="btn btn--secondary adhan-stop-btn">
           ⏹ ${t('adhan_stop_btn')}
         </button>
       </div>
@@ -587,8 +575,8 @@ export function deactivate() {
 }
 
 function updatePreviewButtonsUI() {
-  const stopBtn = document.getElementById('btn-stop-adhan');
-  if (stopBtn) stopBtn.classList.toggle('hidden', !activePreviewId);
+  const stopActions = document.getElementById('adhan-stop-actions');
+  if (stopActions) stopActions.classList.toggle('hidden', !activePreviewId);
 
   document.querySelectorAll('.adhan-preview-btn').forEach((btn) => {
     const isPlaying = btn.dataset.previewAdhan === activePreviewId;
@@ -638,33 +626,6 @@ function bindAdhanVoiceEvents() {
       }
       showToast(t('adhan_selected_toast'), 'success', 1800);
     }
-  });
-
-  document.getElementById('btn-test-adhan')?.addEventListener('click', async () => {
-    const currentId = getAdhanVoice();
-    if (currentId === 'default') {
-      showToast(getLang() === 'ar' ? 'اختر صوت مؤذن أولاً لتجربة الأذان' : 'Select a muezzin voice first to test Adhan', 'info', 2200);
-      return;
-    }
-    activePreviewId = currentId;
-    updatePreviewButtonsUI();
-    const ok = await triggerTestAdhanNotification(
-      currentId,
-      `${t('app_name')} — ${t('prayer_fajr')}`,
-      `${t('notif_prayer_time')} ${t('prayer_fajr')}`
-    );
-    if (!ok && isMounted) {
-      activePreviewId = null;
-      updatePreviewButtonsUI();
-    }
-  });
-
-  document.getElementById('btn-test-pre-voice')?.addEventListener('click', async () => {
-    await triggerTestPreReminderVoice();
-  });
-
-  document.getElementById('btn-test-iqamah')?.addEventListener('click', async () => {
-    await triggerTestIqamahBanner();
   });
 
   document.getElementById('btn-stop-adhan')?.addEventListener('click', async () => {
