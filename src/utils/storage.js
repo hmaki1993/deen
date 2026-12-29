@@ -644,3 +644,45 @@ export function setManualCity(cityObj) {
 export function clearManualCity() {
   save('prayer-manual-city', null);
 }
+
+// ─── Quran Search History ───────────────────────────────────────
+const QURAN_SEARCH_HISTORY_KEY = 'quran-search-history';
+const MAX_SEARCH_HISTORY = 15;
+
+export function getQuranSearchHistory() {
+  const list = load(QURAN_SEARCH_HISTORY_KEY, []);
+  return Array.isArray(list) ? list : [];
+}
+
+export function addQuranSearchHistory(entry) {
+  if (!entry) return getQuranSearchHistory();
+  const type = entry.type === 'ayah' ? 'ayah' : 'query';
+  const query = String(entry.query || '').trim();
+  const id = type === 'ayah'
+    ? `ayah:${Number(entry.surah)}:${Number(entry.ayah)}`
+    : `q:${query.toLowerCase()}`;
+  if (type === 'query' && query.length < 2) return getQuranSearchHistory();
+
+  const list = getQuranSearchHistory().filter((item) => item && item.id !== id);
+  list.unshift({
+    ...entry,
+    type,
+    query,
+    id,
+    timestamp: Date.now(),
+  });
+  const trimmed = list.slice(0, MAX_SEARCH_HISTORY);
+  save(QURAN_SEARCH_HISTORY_KEY, trimmed);
+  return trimmed;
+}
+
+export function removeQuranSearchHistory(id) {
+  const list = getQuranSearchHistory().filter((item) => item && item.id !== id);
+  save(QURAN_SEARCH_HISTORY_KEY, list);
+  return list;
+}
+
+export function clearQuranSearchHistory() {
+  save(QURAN_SEARCH_HISTORY_KEY, []);
+  return [];
+}

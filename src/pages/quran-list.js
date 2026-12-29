@@ -23,6 +23,10 @@ import {
   getLastRead,
   getBookmarks,
   removeBookmark,
+  getQuranSearchHistory,
+  addQuranSearchHistory,
+  removeQuranSearchHistory,
+  clearQuranSearchHistory,
   getKhatmahPlan,
   saveKhatmahPlan,
   clearKhatmahPlan,
@@ -651,6 +655,8 @@ export function render(container) {
         <button type="button" id="surah-search-clear" class="search-clear-btn" aria-label="${t('cancel')}">×</button>
       </div>
 
+      <div class="quran-search-history hidden" id="quran-search-history"></div>
+
       <div class="quran-list-tabs quran-list-tabs--3" role="tablist" style="--tab-idx: ${activeIdx}">
         <button type="button" class="quran-list-tab ${activeTab === 'surahs' ? 'active' : ''}" data-qtab="surahs" role="tab">
           ${isAr ? `السور (${formatNum(114)})` : 'Surahs (114)'}
@@ -788,7 +794,16 @@ export function render(container) {
           const ref = `${sTitle} • ${t('quran_ayah_single')} ${formatNum(m.ayah)}`;
           const pg = isArNow ? `ص ${formatNum(m.page)}` : `${t('quran_page')} ${m.page}`;
           return `
-            <a href="#/quran/${m.surah}/${m.ayah}" class="surah-card ayah-search-card">
+            <a
+              href="#/quran/${m.surah}/${m.ayah}"
+              class="surah-card ayah-search-card"
+              data-surah="${m.surah}"
+              data-ayah="${m.ayah}"
+              data-page="${m.page}"
+              data-surah-ar="${escapeHtml(m.surahName)}"
+              data-surah-en="${escapeHtml(m.surahEn)}"
+              data-text="${escapeHtml(m.text)}"
+            >
               <div class="surah-card__info">
                 <div class="rub-card__excerpt" dir="rtl">${escapeHtml(m.text)}</div>
                 <div class="surah-card__name-en">${escapeHtml(ref)}</div>
@@ -866,6 +881,122 @@ export function render(container) {
   const searchClearBtn = document.getElementById('surah-search-clear');
   const searchToggleBtn = document.getElementById('quran-search-toggle');
   const searchBox = document.getElementById('quran-search-box');
+  const historyBox = document.getElementById('quran-search-history');
+  const ayahResultsBox = document.getElementById('ayah-search-results');
+
+  const renderSearchHistory = () => {
+    if (!historyBox) return;
+    const isOpen = Boolean(searchBox?.classList.contains('is-open'));
+    const hasQuery = Boolean((searchInput?.value || '').trim());
+    const items = getQuranSearchHistory();
+    if (!isOpen || hasQuery || items.length === 0) {
+      historyBox.classList.add('hidden');
+      historyBox.innerHTML = '';
+      return;
+    }
+
+    const isArNow = getLang() === 'ar';
+    const clockSvg = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>';
+    const closeSvg = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>';
+
+    historyBox.classList.remove('hidden');
+    historyBox.innerHTML = `
+      <div class="quran-history-head">
+        <span class="quran-history-title">${isArNow ? 'عمليات البحث الأخيرة' : 'Recent Searches'}</span>
+        <button type="button" class="quran-history-clear" id="quran-history-clear-all">${isArNow ? 'مسح الكل' : 'Clear All'}</button>
+      </div>
+      <div class="quran-history-list">
+        ${items
+          .map((item) => {
+            if (item.type === 'ayah') {
+              const sTitle = isArNow ? (item.surahName || '') : (item.surahEn || item.surahName || '');
+              const pgStr = item.page ? (isArNow ? ` • ص ${formatNum(item.page)}` : ` • P. ${item.page}`) : '';
+              const sub = `${sTitle} • ${t('quran_ayah_single')} ${formatNum(item.ayah)}${pgStr}`;
+              return `
+                <div class="quran-history-row">
+                  <a href="#/quran/${item.surah}/${item.ayah}" class="quran-history-row__main" data-history-ayah="${item.surah}:${item.ayah}">
+                    <span class="quran-history-row__icon">${clockSvg}</span>
+                    <span class="quran-history-row__body">
+                      <span class="quran-history-row__text" dir="rtl">${escapeHtml(item.text || item.query || '')}</span>
+                      <span class="quran-history-row__sub">${escapeHtml(sub)}</span>
+                    </span>
+                  </a>
+                  <button type="button" class="quran-history-row__del" data-del-history="${escapeHtml(item.id)}" aria-label="${isArNow ? 'حذف' : 'Remove'}">${closeSvg}</button>
+                </div>
+              `;
+            }
+            return `
+              <div class="quran-history-row">
+                <button type="button" class="quran-history-row__main" data-history-query="${escapeHtml(item.query)}">
+                  <span class="quran-history-row__icon">${clockSvg}</span>
+                  <span class="quran-history-row__body">
+                    <span class="quran-history-row__text">${escapeHtml(item.query)}</span>
+                  </span>
+                </button>
+                <button type="button" class="quran-history-row__del" data-del-history="${escapeHtml(item.id)}" aria-label="${isArNow ? 'حذف' : 'Remove'}">${closeSvg}</button>
+              </div>
+            `;
+          })
+          .join('')}
+      </div>
+    `;
+  };
+
+  historyBox?.addEventListener('click', (e) => {
+    const delBtn = e.target.closest('[data-del-history]');
+    if (delBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      removeQuranSearchHistory(delBtn.dataset.delHistory);
+      renderSearchHistory();
+      return;
+    }
+    if (e.target.closest('#quran-history-clear-all')) {
+      clearQuranSearchHistory();
+      renderSearchHistory();
+      return;
+    }
+    const qBtn = e.target.closest('[data-history-query]');
+    if (qBtn && searchInput) {
+      const q = qBtn.dataset.historyQuery || '';
+      searchInput.value = q;
+      prevQueryLen = q.length;
+      syncClearBtn();
+      renderSearchHistory();
+      renderCurrentTab(q);
+      return;
+    }
+    const ayahLink = e.target.closest('[data-history-ayah]');
+    if (ayahLink) {
+      const [sStr, aStr] = String(ayahLink.dataset.historyAyah || '').split(':');
+      const surahNum = parseInt(sStr, 10);
+      const ayahNum = parseInt(aStr, 10) || 1;
+      if (Number.isFinite(surahNum)) {
+        window.__deenSpotlightAyah = { surahNum, ayahNum };
+      }
+    }
+  });
+
+  ayahResultsBox?.addEventListener('click', (e) => {
+    const card = e.target.closest('.ayah-search-card');
+    if (!card) return;
+    const surah = parseInt(card.dataset.surah, 10);
+    const ayah = parseInt(card.dataset.ayah, 10) || 1;
+    const page = parseInt(card.dataset.page, 10) || 1;
+    if (Number.isFinite(surah)) {
+      window.__deenSpotlightAyah = { surahNum: surah, ayahNum: ayah };
+      addQuranSearchHistory({
+        type: 'ayah',
+        query: (searchInput?.value || '').trim(),
+        surah,
+        ayah,
+        page,
+        surahName: card.dataset.surahAr || '',
+        surahEn: card.dataset.surahEn || '',
+        text: card.dataset.text || '',
+      });
+    }
+  });
 
   const syncClearBtn = () => {
     if (!searchClearBtn || !searchInput) return;
@@ -881,6 +1012,7 @@ export function render(container) {
     searchToggleBtn.classList.toggle('is-active', willOpen);
     searchToggleBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
     if (willOpen) {
+      renderSearchHistory();
       requestAnimationFrame(() => searchInput?.focus());
     } else if (searchInput) {
       if (searchDebounceTimer) {
@@ -891,10 +1023,10 @@ export function render(container) {
         searchInput.value = '';
         prevQueryLen = 0;
         syncClearBtn();
-        const box = document.getElementById('ayah-search-results');
-        if (box) box.innerHTML = '';
+        if (ayahResultsBox) ayahResultsBox.innerHTML = '';
         renderCurrentTab('');
       }
+      renderSearchHistory();
       searchInput.blur();
     }
   });
@@ -907,10 +1039,19 @@ export function render(container) {
     searchInput.value = '';
     prevQueryLen = 0;
     syncClearBtn();
-    const box = document.getElementById('ayah-search-results');
-    if (box) box.innerHTML = '';
+    if (ayahResultsBox) ayahResultsBox.innerHTML = '';
+    renderSearchHistory();
     renderCurrentTab('');
     searchInput.focus();
+  });
+  searchInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      const q = (searchInput.value || '').trim();
+      if (q.length >= 2) {
+        addQuranSearchHistory({ type: 'query', query: q });
+        renderCurrentTab(q);
+      }
+    }
   });
   searchInput?.addEventListener('input', (e) => {
     const query = e.target.value;
@@ -928,8 +1069,8 @@ export function render(container) {
     ayahSearchSeq++;
 
     if (!query.trim()) {
-      const box = document.getElementById('ayah-search-results');
-      if (box && box.innerHTML) box.innerHTML = '';
+      if (ayahResultsBox && ayahResultsBox.innerHTML) ayahResultsBox.innerHTML = '';
+      renderSearchHistory();
       // Defer restoring 114 surah cards by one frame so final backspace paints at 120fps
       emptyRestoreRaf = requestAnimationFrame(() => {
         emptyRestoreRaf = null;
@@ -939,6 +1080,7 @@ export function render(container) {
       return;
     }
 
+    renderSearchHistory();
     // While deleting rapidly, wait 210ms so held Backspace NEVER triggers heavy work mid-delete!
     // While typing forward, 140ms feels instant without wasting work between rapid letters.
     const delay = isDeleting ? 210 : 140;

@@ -117,12 +117,10 @@ export function initStoryAudioBar() {
       const prophetId = getProphetIdForEpisode(st.episode);
       if (!prophetId) return;
       const targetHash = `#/stories/${prophetId}`;
-      window.__deenFocusStoryAudio = true;
       if (window.location.hash === targetHash) {
-        window.__deenFocusStoryAudio = false;
-        const slot = document.getElementById('story-sheikh-audio-slot');
-        slot?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        window.dispatchEvent(new CustomEvent('deen:focus-story-audio'));
       } else {
+        window.__deenFocusStoryAudio = true;
         window.location.hash = targetHash;
       }
     });

@@ -75,7 +75,74 @@ import rotateScreenIconUrl from '../icons/rotate-screen.png';
 let isMounted = false;
 let activeSurahNum = 1;
 let activePageNum = 1;
-let pendingHighlightAyah = null; // { surahNum, ayahNum }
+let pendingHighlightAyah = null; // { surahNum, ayahNum, spotlight? }
+let searchSpotlightTimer = null;
+let activeSpotlightEls = [];
+let activeSpotlightContainer = null;
+
+function clearSearchSpotlight() {
+  if (searchSpotlightTimer) {
+    clearTimeout(searchSpotlightTimer);
+    searchSpotlightTimer = null;
+  }
+  for (const el of activeSpotlightEls) {
+    el?.classList.remove('ayah-search-spotlight');
+  }
+  if (activeSpotlightContainer && !lastSelectedAyahEl) {
+    activeSpotlightContainer.classList.remove('mushaf-has-focus');
+  }
+  activeSpotlightEls = [];
+  activeSpotlightContainer = null;
+}
+
+function centerAyahInsideWrapper(firstEl, wrapperEl, behavior = 'smooth') {
+  if (!firstEl) return;
+  if (wrapperEl && wrapperEl.scrollHeight > wrapperEl.clientHeight + 4) {
+    const elRect = firstEl.getBoundingClientRect();
+    const wrapRect = wrapperEl.getBoundingClientRect();
+    const targetTop =
+      elRect.top - wrapRect.top + wrapperEl.scrollTop - wrapperEl.clientHeight / 2 + elRect.height / 2;
+    const maxScroll = Math.max(0, wrapperEl.scrollHeight - wrapperEl.clientHeight);
+    wrapperEl.scrollTo({
+      top: Math.max(0, Math.min(maxScroll, targetTop)),
+      behavior,
+    });
+  } else {
+    firstEl.scrollIntoView({ behavior, block: 'center', inline: 'nearest' });
+  }
+}
+
+function scrollAndSpotlightAyah(surahNum, ayahNum, wrapperEl) {
+  clearSearchSpotlight();
+  const scope = wrapperEl || document;
+  let els = Array.from(
+    scope.querySelectorAll(`.mushaf-ayah[data-surah="${surahNum}"][data-ayah="${ayahNum}"]`)
+  );
+  if (!els.length) {
+    const byId = document.getElementById(`ayah-${surahNum}-${ayahNum}`);
+    if (byId) els = [byId];
+  }
+  if (!els.length) return false;
+
+  for (const el of els) {
+    el.classList.add('ayah-search-spotlight');
+  }
+  const containerEl = els[0].closest('.mushaf-text-container');
+  if (containerEl) {
+    containerEl.classList.add('mushaf-has-focus');
+    activeSpotlightContainer = containerEl;
+  }
+  activeSpotlightEls = els;
+
+  requestAnimationFrame(() => {
+    centerAyahInsideWrapper(els[0], wrapperEl, 'smooth');
+  });
+
+  searchSpotlightTimer = setTimeout(() => {
+    clearSearchSpotlight();
+  }, 2800);
+  return true;
+}
 
 let orientationResizeHandler = null;
 let orientationResizeObserver = null;
@@ -701,6 +768,7 @@ function jumpToMushafPage(targetPage, smooth = false) {
   stage.style.transform = 'translate3d(0, 0, 0)';
 
   activePageNum = clamped;
+  clearSearchSpotlight();
   updateInstantChromeForPage(clamped);
 
   // Instant 0ms swap of center slot
@@ -827,9 +895,14 @@ export async function render(container, surahNumber, targetAyahNumber = null) {
     activePageNum = initialLock.pageNum;
   }
 
+  const spotlightReq = window.__deenSpotlightAyah;
+  window.__deenSpotlightAyah = null;
+
   pendingHighlightAyah = targetAyahNumber
-    ? { surahNum: activeSurahNum, ayahNum: targetAyahNumber }
-    : null;
+    ? { surahNum: activeSurahNum, ayahNum: targetAyahNumber, spotlight: true }
+    : (spotlightReq && Number.isFinite(spotlightReq.surahNum)
+      ? { surahNum: spotlightReq.surahNum, ayahNum: spotlightReq.ayahNum || 1, spotlight: true }
+      : null);
 
   // Open directly in pure distraction-free full-page Mushaf mode (tap anywhere to show floating controls)
   document.body.classList.add('fullscreen-mushaf');
@@ -2843,6 +2916,9 @@ function renderMushafPageIntoWrapper(pageNum, wrapper, pageData) {
       requestAnimationFrame(() => {
         if (isMounted && wrapper.dataset.loaded === 'true') {
           autoFitMushafPage(wrapper, mushafZoom > 1.0, false, true);
+          if (activeSpotlightEls.length > 0 && pageNum === activePageNum) {
+            centerAyahInsideWrapper(activeSpotlightEls[0], wrapper, 'auto');
+          }
         }
       });
     });
@@ -2858,18 +2934,14 @@ function renderMushafPageIntoWrapper(pageNum, wrapper, pageData) {
     updateMemorizeUI();
   }
 
-  if (pendingHighlightAyah) {
-    const targetEl = document.getElementById(
-      `ayah-${pendingHighlightAyah.surahNum}-${pendingHighlightAyah.ayahNum}`
-    );
-    if (targetEl) {
-      if (isBookmarked(pendingHighlightAyah.surahNum, pendingHighlightAyah.ayahNum)) {
-        targetEl.classList.add('ayah-bookmarked');
+  if (pendingHighlightAyah && pageNum === activePageNum) {
+    const { surahNum: hlSurah, ayahNum: hlAyah } = pendingHighlightAyah;
+    const matched = scrollAndSpotlightAyah(hlSurah, hlAyah, wrapper);
+    if (matched) {
+      if (isBookmarked(hlSurah, hlAyah)) {
+        activeSpotlightEls.forEach((el) => el.classList.add('ayah-bookmarked'));
       }
       pendingHighlightAyah = null;
-      requestAnimationFrame(() => {
-        targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      });
     }
   }
 }
@@ -3617,6 +3689,7 @@ function syncMemorizeVisibility() {
 // ─── Context Menu ─────────────────────────────────────────────
 
 function showAyahMenu(clientX, clientY, ayahEl) {
+  clearSearchSpotlight();
   if (lastSelectedAyahEl) lastSelectedAyahEl.classList.remove('ayah-selected');
   if (lastSelectedContainerEl) lastSelectedContainerEl.classList.remove('mushaf-has-focus');
   ayahEl.classList.add('ayah-selected');
@@ -4349,6 +4422,7 @@ export function cleanup() {
   lastSelectedContainerEl = null;
   lastActiveMemorizeEl = null;
   pendingHighlightAyah = null;
+  clearSearchSpotlight();
 
   disableWakeLock();
   restoreAppWindowTheme();
