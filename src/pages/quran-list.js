@@ -630,6 +630,20 @@ export function render(container) {
           <div id="quran-continue-slot" class="quran-quick-actions__slot">${lastReadBanner}</div>
           <div id="quran-khatmah-slot" class="quran-quick-actions__slot">${buildKhatmahMarkup(isAr)}</div>
           <div class="quran-quick-actions__slot">
+            <a
+              href="#/stories"
+              id="quran-stories-btn"
+              class="quran-icon-btn quran-top-btn"
+              aria-label="${isAr ? 'قصص الأنبياء' : "Prophets' Stories"}"
+              title="${isAr ? 'قصص الأنبياء' : "Prophets' Stories"}"
+            >
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/>
+                <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>
+              </svg>
+            </a>
+          </div>
+          <div class="quran-quick-actions__slot">
             <button
               type="button"
               id="quran-search-toggle"
