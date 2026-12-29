@@ -173,9 +173,22 @@ function showUpdateSheet(remote, current) {
   }
 }
 
+let lastCheckAt = 0;
+let resumeListenerBound = false;
+
 export async function checkForAppUpdate({ force = false } = {}) {
   if (!force && !Capacitor.isNativePlatform()) return null;
 
+  if (!resumeListenerBound && typeof document !== 'undefined') {
+    resumeListenerBound = true;
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastCheckAt >= 10 * 60 * 1000) {
+        checkForAppUpdate().catch(() => {});
+      }
+    });
+  }
+
+  lastCheckAt = Date.now();
   const [current, remote] = await Promise.all([
     getInstalledVersion(),
     fetchRemoteManifest(),

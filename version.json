@@ -1,16 +1,16 @@
 {
-  "versionCode": 2,
+  "versionCode": 3,
   "versionName": "1.1",
   "mandatory": false,
-  "downloadUrl": "https://github.com/hmaki1993/deen/releases/latest/download/Deen-v1.0.apk",
+  "downloadUrl": "https://github.com/hmaki1993/deen/releases/download/v1.1/Deen-v1.1.apk",
   "notesAr": [
-    "إضافة نظام التحديثات التلقائي داخل التطبيق",
+    "نظام التحديثات التلقائي داخل التطبيق يعمل الآن بكفاءة",
     "شريط التحكم في ستارة الإشعارات بأيقونة تطبيق دين وشريط التقدم الحي",
-    "تحسين صفحة قصص الأنبياء بستايل iOS نظيف بدون براويز"
+    "تحسين صفحة قصص الأنبياء بستايل iOS نظيف وإصلاح التبديل بين الحلقات"
   ],
   "notesEn": [
-    "Added automatic in-app update checker",
+    "Automatic in-app update checker with foreground resume check",
     "Native notification shade media controls with Deen artwork & live seek bar",
-    "Clean borderless iOS-style Prophets' Stories reader"
+    "Borderless iOS Prophets' Stories reader and episode switching fix"
   ]
 }
