@@ -282,6 +282,7 @@ export function initRouter(container) {
     if (linkEl.matches(INSTANT_LINK_SELECTOR)) {
       const targetHash = linkEl.getAttribute('href');
       if (!targetHash || window.location.hash === targetHash) return;
+      linkEl.dispatchEvent(new CustomEvent('deen:link-activate', { bubbles: true }));
       lastFastNavAt = performance.now();
       runRouteNow(targetHash);
       return;
@@ -301,6 +302,7 @@ export function initRouter(container) {
     if (e.target.closest('.bookmark-card__delete')) return;
     const targetHash = linkEl.getAttribute('href');
     if (!targetHash || window.location.hash === targetHash) return;
+    linkEl.dispatchEvent(new CustomEvent('deen:link-activate', { bubbles: true }));
     lastFastNavAt = performance.now();
     runRouteNow(targetHash);
   }, { passive: true });

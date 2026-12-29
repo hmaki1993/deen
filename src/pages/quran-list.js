@@ -835,30 +835,28 @@ export function render(container) {
 
   // Delegated bookmark delete inside list
   const listEl = document.getElementById('surah-list');
-  // Save search history reliably on capture phase when tapping any surah/rub result while searching
-  listEl?.addEventListener(
-    'click',
-    (e) => {
-      if (e.target.closest('.bookmark-card__delete')) return;
-      const card = e.target.closest('a.surah-card[href^="#/quran/"]');
-      if (!card) return;
-      const q = (document.getElementById('surah-search')?.value || '').trim();
-      const href = card.getAttribute('href') || '';
-      const m = href.match(/^#\/quran\/(\d+)(?:\/(\d+))?$/);
-      if (m && m[2]) {
-        const sNum = parseInt(m[1], 10);
-        const aNum = parseInt(m[2], 10);
-        if (Number.isFinite(sNum)) {
-          window.__deenSpotlightAyah = { surahNum: sNum, ayahNum: aNum };
-        }
+  // Save search history reliably on deen:link-activate (fast pointerup) AND click
+  const onListCardActivate = (e) => {
+    if (e.target.closest('.bookmark-card__delete')) return;
+    const card = e.target.closest('a.surah-card[href^="#/quran/"]');
+    if (!card) return;
+    const q = (document.getElementById('surah-search')?.value || '').trim();
+    const href = card.getAttribute('href') || '';
+    const m = href.match(/^#\/quran\/(\d+)(?:\/(\d+))?$/);
+    if (m && m[2]) {
+      const sNum = parseInt(m[1], 10);
+      const aNum = parseInt(m[2], 10);
+      if (Number.isFinite(sNum)) {
+        window.__deenSpotlightAyah = { surahNum: sNum, ayahNum: aNum };
       }
-      if (q.length >= 2) {
-        addQuranSearchHistory({ type: 'query', query: q });
-        syncSearchHistoryDot();
-      }
-    },
-    true
-  );
+    }
+    if (q.length >= 2) {
+      addQuranSearchHistory({ type: 'query', query: q });
+      syncSearchHistoryDot();
+    }
+  };
+  listEl?.addEventListener('deen:link-activate', onListCardActivate, true);
+  listEl?.addEventListener('click', onListCardActivate, true);
 
   listEl?.addEventListener('click', (e) => {
     const delBtn = e.target.closest('.bookmark-card__delete');
@@ -972,6 +970,17 @@ export function render(container) {
     searchToggleBtn?.classList.toggle('has-history', getQuranSearchHistory().length > 0);
   };
 
+  historyBox?.addEventListener('deen:link-activate', (e) => {
+    const ayahLink = e.target.closest('[data-history-ayah]');
+    if (!ayahLink) return;
+    const [sStr, aStr] = String(ayahLink.dataset.historyAyah || '').split(':');
+    const surahNum = parseInt(sStr, 10);
+    const ayahNum = parseInt(aStr, 10) || 1;
+    if (Number.isFinite(surahNum)) {
+      window.__deenSpotlightAyah = { surahNum, ayahNum };
+    }
+  }, true);
+
   historyBox?.addEventListener('click', (e) => {
     const delBtn = e.target.closest('[data-del-history]');
     if (delBtn) {
@@ -1009,31 +1018,29 @@ export function render(container) {
     }
   });
 
-  ayahResultsBox?.addEventListener(
-    'click',
-    (e) => {
-      const card = e.target.closest('.ayah-search-card');
-      if (!card) return;
-      const surah = parseInt(card.dataset.surah, 10);
-      const ayah = parseInt(card.dataset.ayah, 10) || 1;
-      const page = parseInt(card.dataset.page, 10) || 1;
-      if (Number.isFinite(surah)) {
-        window.__deenSpotlightAyah = { surahNum: surah, ayahNum: ayah };
-        addQuranSearchHistory({
-          type: 'ayah',
-          query: (searchInput?.value || '').trim(),
-          surah,
-          ayah,
-          page,
-          surahName: card.dataset.surahAr || '',
-          surahEn: card.dataset.surahEn || '',
-          text: card.dataset.text || '',
-        });
-        syncSearchHistoryDot();
-      }
-    },
-    true
-  );
+  const onAyahResultActivate = (e) => {
+    const card = e.target.closest('.ayah-search-card');
+    if (!card) return;
+    const surah = parseInt(card.dataset.surah, 10);
+    const ayah = parseInt(card.dataset.ayah, 10) || 1;
+    const page = parseInt(card.dataset.page, 10) || 1;
+    if (Number.isFinite(surah)) {
+      window.__deenSpotlightAyah = { surahNum: surah, ayahNum: ayah };
+      addQuranSearchHistory({
+        type: 'ayah',
+        query: (searchInput?.value || '').trim(),
+        surah,
+        ayah,
+        page,
+        surahName: card.dataset.surahAr || '',
+        surahEn: card.dataset.surahEn || '',
+        text: card.dataset.text || '',
+      });
+      syncSearchHistoryDot();
+    }
+  };
+  ayahResultsBox?.addEventListener('deen:link-activate', onAyahResultActivate, true);
+  ayahResultsBox?.addEventListener('click', onAyahResultActivate, true);
 
   const syncClearBtn = () => {
     if (!searchClearBtn || !searchInput) return;

@@ -366,7 +366,7 @@ export async function render(container, storyId) {
       .join('');
   };
 
-  document.getElementById('story-chapters')?.addEventListener('click', (e) => {
+  const onStoryRefActivate = (e) => {
     const refLink = e.target.closest('.story-ref-pill[data-ref-surah]');
     if (!refLink) return;
     const surahNum = parseInt(refLink.dataset.refSurah, 10);
@@ -374,7 +374,9 @@ export async function render(container, storyId) {
     if (Number.isFinite(surahNum)) {
       window.__deenSpotlightAyah = { surahNum, ayahNum };
     }
-  });
+  };
+  document.getElementById('story-chapters')?.addEventListener('deen:link-activate', onStoryRefActivate, true);
+  document.getElementById('story-chapters')?.addEventListener('click', onStoryRefActivate, true);
 
   const renderRetryCard = () => {
     const chHost = document.getElementById('story-chapters');
