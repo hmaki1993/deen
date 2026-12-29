@@ -78,6 +78,7 @@ const INSTANT_DOWN_SELECTOR = [
   '#story-fs-dec',
   '#story-fs-inc',
   '#global-story-mp3-open',
+  '#global-story-mp3-prev',
   '#global-story-mp3-play',
   '#global-story-mp3-next',
   '#global-story-mp3-speed',

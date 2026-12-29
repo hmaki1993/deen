@@ -11796,8 +11796,9 @@ body.story-audio-active #page-container {
 .story-mp3-bar__controls {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   flex-shrink: 0;
+  direction: ltr;
 }
 
 .story-mp3-btn {
@@ -11811,29 +11812,44 @@ body.story-audio-active #page-container {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  transition: opacity 120ms ease, transform 100ms ease;
+}
+
+.story-mp3-btn:active {
+  transform: scale(0.9);
+}
+
+.story-mp3-btn.is-disabled {
+  opacity: 0.3;
 }
 
 .story-mp3-btn--main {
+  width: 36px;
+  height: 36px;
   background: var(--accent);
   color: #111318;
-  margin-inline-end: 2px;
+  margin: 0 2px;
 }
 
 .story-mp3-btn--close {
   color: var(--text-secondary);
   width: 28px;
   height: 28px;
+  margin-inline-start: 4px;
 }
 
 .story-mp3-speed {
-  height: 26px;
+  height: 22px;
+  min-width: 34px;
   padding: 0 7px;
   border-radius: 999px;
   border: none;
   background: color-mix(in srgb, var(--text-primary) 8%, transparent);
   color: var(--accent);
-  font-size: 0.72rem;
-  font-weight: 800;
+  font-size: 0.68rem;
+  font-weight: 700;
+  direction: ltr;
+  flex-shrink: 0;
   cursor: pointer;
 }
 
