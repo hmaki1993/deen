@@ -623,25 +623,28 @@ export function render(container) {
   container.innerHTML = `
     <div class="page page--quran-list fade-in">
       <div id="quran-kahf-slot">${buildFridayKahfMarkup(isAr)}</div>
-      <div class="quran-quick-actions">
-        <div id="quran-continue-slot" class="quran-quick-actions__slot">${lastReadBanner}</div>
-        <div id="quran-khatmah-slot" class="quran-quick-actions__slot">${buildKhatmahMarkup(isAr)}</div>
-        <div class="quran-quick-actions__slot">
-          <button
-            type="button"
-            id="quran-search-toggle"
-            class="quran-icon-btn quran-top-btn${getQuranSearchHistory().length > 0 ? ' has-history' : ''}"
-            aria-label="${escapeHtml(t('quran_search'))}"
-            title="${escapeHtml(t('quran_search'))}"
-            aria-expanded="false"
-            aria-controls="quran-search-box"
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="11" cy="11" r="7.5"/>
-              <path d="M20 20l-3.5-3.5"/>
-            </svg>
-            <span class="quran-icon-btn__dot" aria-hidden="true"></span>
-          </button>
+      <div class="quran-header-row">
+        <h2 class="page-title quran-page-title">${isAr ? 'القرآن الكريم' : 'Holy Quran'}</h2>
+        <div class="quran-quick-actions">
+          <div id="quran-continue-slot" class="quran-quick-actions__slot">${lastReadBanner}</div>
+          <div id="quran-khatmah-slot" class="quran-quick-actions__slot">${buildKhatmahMarkup(isAr)}</div>
+          <div class="quran-quick-actions__slot">
+            <button
+              type="button"
+              id="quran-search-toggle"
+              class="quran-icon-btn quran-top-btn${getQuranSearchHistory().length > 0 ? ' has-history' : ''}"
+              aria-label="${escapeHtml(t('quran_search'))}"
+              title="${escapeHtml(t('quran_search'))}"
+              aria-expanded="false"
+              aria-controls="quran-search-box"
+            >
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7.5"/>
+                <path d="M20 20l-3.5-3.5"/>
+              </svg>
+              <span class="quran-icon-btn__dot" aria-hidden="true"></span>
+            </button>
+          </div>
         </div>
       </div>
 
