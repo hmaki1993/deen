@@ -868,6 +868,7 @@ class StoryAudioPlayer {
     a.preload = 'metadata';
     a.addEventListener('loadedmetadata', () => {
       this.duration = Number.isFinite(a.duration) ? a.duration : 0;
+      this._syncNativeBg();
       this._emit();
     });
     a.addEventListener('timeupdate', () => {
@@ -882,13 +883,13 @@ class StoryAudioPlayer {
     a.addEventListener('playing', () => {
       this.isLoading = false;
       this.isPlaying = true;
-      this._syncNativeBg(true);
+      this._syncNativeBg();
       this._emit();
     });
     a.addEventListener('pause', () => {
       this.isPlaying = false;
       this.isLoading = false;
-      this._syncNativeBg(false);
+      this._syncNativeBg();
       this._emit();
     });
     a.addEventListener('ended', () => {
@@ -897,14 +898,14 @@ class StoryAudioPlayer {
       } else {
         this.isPlaying = false;
         this.currentTime = 0;
-        this._syncNativeBg(false);
+        this._syncNativeBg();
         this._emit();
       }
     });
     a.addEventListener('error', () => {
       this.isLoading = false;
       this.isPlaying = false;
-      this._syncNativeBg(false);
+      this._syncNativeBg();
       this._emit();
       const isAr = getLang() === 'ar';
       showToast(
@@ -917,14 +918,42 @@ class StoryAudioPlayer {
     return a;
   }
 
-  _syncNativeBg(active) {
-    if (!Capacitor.isNativePlatform() || !Capacitor?.Plugins?.DeenSystem?.setBackgroundAudio) return;
+  _syncNativeBg(forceActive) {
+    const isActive = typeof forceActive === 'boolean' ? forceActive : Boolean(this.isActive);
     const ep = this.episodes[this.currentIndex];
+    const title = ep ? ep.title : 'قصص الأنبياء';
+    const subtitle = ep ? ep.sheikh : '';
+    const durationMs = Number.isFinite(this.duration) && this.duration > 0 ? Math.round(this.duration * 1000) : 0;
+    const positionMs = Number.isFinite(this.currentTime) && this.currentTime >= 0 ? Math.round(this.currentTime * 1000) : 0;
+    const rate = SPEEDS[this.rateIndex] || 1;
+
+    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+      try {
+        if (isActive && ep) {
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title,
+            artist: subtitle || 'قصص الأنبياء',
+            album: 'دين — قصص الأنبياء',
+          });
+          navigator.mediaSession.playbackState = this.isPlaying ? 'playing' : 'paused';
+        } else {
+          navigator.mediaSession.playbackState = 'none';
+        }
+      } catch {
+        // Ignore MediaSession errors
+      }
+    }
+
+    if (!Capacitor.isNativePlatform() || !Capacitor?.Plugins?.DeenSystem?.setBackgroundAudio) return;
     try {
       Capacitor.Plugins.DeenSystem.setBackgroundAudio({
-        active: Boolean(active),
-        title: ep ? ep.title : 'قصص الأنبياء',
-        subtitle: ep ? ep.sheikh : '',
+        active: isActive,
+        isPlaying: Boolean(isActive && this.isPlaying),
+        title,
+        subtitle,
+        durationMs,
+        positionMs,
+        rate,
       });
     } catch {
       // Ignore bridge error
@@ -1051,6 +1080,7 @@ class StoryAudioPlayer {
     if (!this.audio || !Number.isFinite(seconds)) return;
     this.audio.currentTime = Math.max(0, seconds);
     this.currentTime = this.audio.currentTime;
+    this._syncNativeBg();
     this._emit();
   }
 
@@ -1059,6 +1089,7 @@ class StoryAudioPlayer {
     if (this.audio) {
       this.audio.playbackRate = SPEEDS[this.rateIndex];
     }
+    this._syncNativeBg();
     this._emit();
   }
 

@@ -1413,22 +1413,28 @@ export const audioPlayer = {
     }
 
     if (Capacitor.isNativePlatform() && Capacitor?.Plugins?.DeenSystem) {
-      const shouldKeepAlive = Boolean(this.isPlaying && (this.currentAyah || this.isSurahMode));
-      if (this._lastBgState !== shouldKeepAlive || this._lastBgTitle !== ayahLabel) {
-        this._lastBgState = shouldKeepAlive;
-        this._lastBgTitle = ayahLabel;
+      const isBarActive = Boolean(this.currentAyah || this.isSurahMode);
+      const isPlayingNow = Boolean(this.isPlaying && isBarActive);
+      const rateNow = Number(this.playbackRate || 1.0);
+      const bgKey = `${isBarActive}|${isPlayingNow}|${ayahLabel}|${reciterName}|${rateNow}`;
+      if (this._lastBgKey !== bgKey) {
+        this._lastBgKey = bgKey;
         Capacitor.Plugins.DeenSystem.setBackgroundAudio({
-          active: shouldKeepAlive,
+          active: isBarActive,
+          isPlaying: isPlayingNow,
           title: ayahLabel,
           subtitle: reciterName,
+          durationMs: 0,
+          positionMs: 0,
+          rate: rateNow,
         })
           .then((res) => {
-            if (res && res.success === false && shouldKeepAlive) {
-              this._lastBgState = false;
+            if (res && res.success === false && isBarActive) {
+              this._lastBgKey = '';
             }
           })
           .catch(() => {
-            this._lastBgState = false;
+            this._lastBgKey = '';
           });
       }
     }

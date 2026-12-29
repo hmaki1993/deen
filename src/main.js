@@ -18,7 +18,8 @@ import { getTasbeehState } from './api/tasbeeh.js';
 import { initFastTap } from './utils/fast-tap.js';
 import { syncWidgetLang } from './i18n/index.js';
 import { initStoryAudioBar } from './components/story-audio-bar.js';
-import { initStoriesOfflineState } from './api/stories.js';
+import { initStoriesOfflineState, storyAudioPlayer } from './api/stories.js';
+import { audioPlayer } from './api/audio.js';
 
 // Pages
 import { render as renderHome, activate as activateHome, deactivate as deactivateHome, cleanup as cleanupHome } from './pages/home.js';
@@ -281,6 +282,52 @@ function initApp() {
   initRouter(pageContainer);
   initStoryAudioBar();
   initStoriesOfflineState().catch(() => {});
+  try {
+    window.Capacitor?.Plugins?.DeenSystem?.addListener?.('mediaControlAction', (ev) => {
+      const action = String(ev?.action || '').trim();
+      if (!action) return;
+      const storyActive = Boolean(storyAudioPlayer?.isActive);
+      const quranActive = Boolean(audioPlayer?.currentAyah || audioPlayer?.isSurahMode);
+      if (storyActive) {
+        if (action === 'play') {
+          if (!storyAudioPlayer.isPlaying) storyAudioPlayer.toggle();
+        } else if (action === 'pause') {
+          if (storyAudioPlayer.isPlaying) storyAudioPlayer.toggle();
+        } else if (action === 'toggle') {
+          storyAudioPlayer.toggle();
+        } else if (action === 'next') {
+          storyAudioPlayer.next();
+        } else if (action === 'prev') {
+          storyAudioPlayer.prev();
+        } else if (action === 'stop') {
+          storyAudioPlayer.stop();
+        } else if (action === 'seek') {
+          const posMs = Number(ev?.positionMs);
+          if (Number.isFinite(posMs) && posMs >= 0) {
+            storyAudioPlayer.seek(posMs / 1000);
+          }
+        }
+        return;
+      }
+      if (quranActive) {
+        if (action === 'play') {
+          if (!audioPlayer.isPlaying) audioPlayer.togglePlayPause?.();
+        } else if (action === 'pause') {
+          if (audioPlayer.isPlaying) audioPlayer.togglePlayPause?.();
+        } else if (action === 'toggle') {
+          audioPlayer.togglePlayPause?.();
+        } else if (action === 'next') {
+          audioPlayer.next?.();
+        } else if (action === 'prev') {
+          audioPlayer.prev?.();
+        } else if (action === 'stop') {
+          audioPlayer.stop?.();
+        }
+      }
+    });
+  } catch {
+    // Ignore native media listener errors on web
+  }
   try {
     const savedTheme = localStorage.getItem('deen_home_clock_style');
     if (savedTheme) {

@@ -31,9 +31,6 @@ export function initStoryAudioBar() {
     bar.dir = isAr ? 'rtl' : 'ltr';
     bar.setAttribute('aria-label', isAr ? 'مشغل قصص الأنبياء الصوتي' : 'Prophet Stories Audio Player');
     bar.innerHTML = `
-      <button type="button" id="global-story-mp3-stop" class="player-corner-close" aria-label="${isAr ? 'إغلاق' : 'Close'}">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
-      </button>
       <div class="story-mp3-bar__top">
         <button type="button" id="global-story-mp3-open" class="audio-player__info story-mp3-bar__info-btn" aria-label="${isAr ? 'فتح قصة النبي' : 'Open prophet story'}">
           <span id="global-story-mp3-title" class="ap-ayah-number"></span>
@@ -52,6 +49,9 @@ export function initStoryAudioBar() {
         </div>
         <div class="audio-player__meta-actions">
           <button type="button" id="global-story-mp3-speed" class="ap-speed-badge story-mp3-speed-btn" dir="ltr" aria-label="${isAr ? 'السرعة' : 'Speed'}">1×</button>
+          <button type="button" id="global-story-mp3-stop" class="player-corner-close" aria-label="${isAr ? 'إغلاق' : 'Close'}">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
         </div>
       </div>
       <div class="story-mp3-bar__seek" dir="ltr">

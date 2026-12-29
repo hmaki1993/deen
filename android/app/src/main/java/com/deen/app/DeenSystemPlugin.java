@@ -136,11 +136,27 @@ public class DeenSystemPlugin extends Plugin {
         call.resolve(ret);
     }
 
+    @Override
+    public void load() {
+        super.load();
+        QuranAudioService.setMediaControlListener((action, positionMs) -> {
+            JSObject ev = new JSObject();
+            ev.put("action", action);
+            ev.put("positionMs", positionMs);
+            notifyListeners("mediaControlAction", ev);
+        });
+    }
+
     @PluginMethod
     public void setBackgroundAudio(PluginCall call) {
         boolean active = Boolean.TRUE.equals(call.getBoolean("active", false));
+        boolean isPlaying = Boolean.TRUE.equals(call.getBoolean("isPlaying", active));
         String title = call.getString("title", "دين — القرآن الكريم");
         String subtitle = call.getString("subtitle", "");
+        long durationMs = call.getLong("durationMs", 0L);
+        long positionMs = call.getLong("positionMs", 0L);
+        Float rateObj = call.getFloat("rate", 1.0f);
+        float rate = rateObj != null ? rateObj : 1.0f;
         boolean ok = true;
 
         Context context = getContext();
@@ -149,10 +165,14 @@ public class DeenSystemPlugin extends Plugin {
                 Intent svcIntent = new Intent(context, QuranAudioService.class);
                 if (active) {
                     // Mark active synchronously BEFORE startForegroundService so rapid screen-off won't pause WebView!
-                    QuranAudioService.markPlaybackActive(true);
+                    QuranAudioService.markPlaybackActive(isPlaying);
                     svcIntent.setAction(QuranAudioService.ACTION_START_OR_UPDATE);
                     svcIntent.putExtra(QuranAudioService.EXTRA_TITLE, title);
                     svcIntent.putExtra(QuranAudioService.EXTRA_SUBTITLE, subtitle);
+                    svcIntent.putExtra(QuranAudioService.EXTRA_IS_PLAYING, isPlaying);
+                    svcIntent.putExtra(QuranAudioService.EXTRA_DURATION_MS, durationMs);
+                    svcIntent.putExtra(QuranAudioService.EXTRA_POSITION_MS, positionMs);
+                    svcIntent.putExtra(QuranAudioService.EXTRA_RATE, rate);
                     ContextCompat.startForegroundService(context, svcIntent);
                 } else {
                     QuranAudioService.markPlaybackActive(false);
@@ -1087,6 +1107,7 @@ public class DeenSystemPlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        QuranAudioService.setMediaControlListener(null);
         for (AtomicBoolean flag : activeStoryDownloads.values()) {
             flag.set(true);
         }
