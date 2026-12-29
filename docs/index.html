@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#090D16" />
+  <title>دِينٌ | Deen — التطبيق الإسلامي الشامل</title>
+  <meta name="description" content="دِينٌ — المصحف الشريف، التفسير والتلاوات، مواقيت الصلاة والأذان التلقائي، التسبيح بأزرار الصوت، قصص الأنبياء، والأذكار والقبلة بدون إعلانات." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="دِينٌ | Deen — التطبيق الإسلامي الشامل" />
+  <meta property="og:description" content="المصحف، التلاوات، الأذان التلقائي، التسبيح بأزرار الصوت، قصص الأنبياء، والأذكار — مجاني بالكامل وبدون إعلانات." />
+  <meta property="og:image" content="https://hmaki1993.github.io/deen/app-icon.png" />
+  <meta name="twitter:card" content="summary" />
+  <link rel="icon" type="image/png" href="./app-icon.png" />
+  <style>
+    @font-face {
+      font-family: 'Aref Ruqaa';
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url('./fonts/aref-ruqaa-bold.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Cairo';
+      font-style: normal;
+      font-weight: 300 800;
+      font-display: swap;
+      src: url('./fonts/cairo-arabic.woff2') format('woff2');
+      unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+FB50-FDFF, U+FE70-FEFC;
+    }
+    @font-face {
+      font-family: 'Cairo';
+      font-style: normal;
+      font-weight: 300 800;
+      font-display: swap;
+      src: url('./fonts/cairo-latin.woff2') format('woff2');
+      unicode-range: U+0000-00FF, U+2000-206F;
+    }
+
+    :root {
+      --bg-top: #070A12;
+      --bg-mid: #0C111D;
+      --bg-bot: #090C14;
+      --accent: #C8AA6E;
+      --accent-hi: #E2C992;
+      --accent-rgb: 200, 170, 110;
+      --text-primary: #F3F2EE;
+      --text-secondary: #98989F;
+      --text-tertiary: #6E7382;
+      --hairline: rgba(255, 255, 255, 0.085);
+      --gold-hairline: rgba(226, 201, 146, 0.22);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      min-height: 100%;
+      background: radial-gradient(120% 80% at 50% 0%, #131B2E 0%, var(--bg-mid) 42%, var(--bg-top) 100%);
+      background-color: var(--bg-top);
+      color: var(--text-primary);
+      font-family: 'Cairo', -apple-system, BlinkMacSystemFont, 'SF Pro Display', system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.6;
+    }
+
+    .shell {
+      width: 100%;
+      max-width: 480px;
+      margin: 0 auto;
+      padding: max(18px, env(safe-area-inset-top, 18px)) 20px max(40px, env(safe-area-inset-bottom, 40px));
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 0 14px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+    }
+
+    .brand__wordmark {
+      font-family: 'Aref Ruqaa', serif;
+      font-size: 1.75rem;
+      font-weight: 700;
+      color: var(--accent-hi);
+      line-height: 1;
+    }
+
+    .brand__sub {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--text-secondary);
+      letter-spacing: 0.04em;
+    }
+
+    .lang-btn {
+      border: none;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 7px 13px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: transform 120ms ease, background-color 150ms ease;
+    }
+
+    .lang-btn:active {
+      transform: scale(0.94);
+      background: rgba(var(--accent-rgb), 0.18);
+    }
+
+    /* Hero */
+    .hero {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      padding: 12px 0 26px;
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    .clock-stage {
+      position: relative;
+      width: 214px;
+      height: 214px;
+      margin: 4px auto 16px;
+      display: grid;
+      place-items: center;
+    }
+
+    .clock-svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+      filter: drop-shadow(0 18px 36px rgba(0, 0, 0, 0.55));
+    }
+
+    .hero-icon-badge {
+      position: absolute;
+      bottom: 4px;
+      inset-inline-end: 6px;
+      width: 52px;
+      height: 52px;
+      border-radius: 15px;
+      overflow: hidden;
+      border: 1.5px solid rgba(226, 201, 146, 0.45);
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.6);
+      background: #0B0E17;
+    }
+
+    .hero-icon-badge img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .ver-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 13px;
+      border-radius: 999px;
+      background: rgba(var(--accent-rgb), 0.14);
+      color: var(--accent-hi);
+      font-size: 0.76rem;
+      font-weight: 800;
+      margin-bottom: 10px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ver-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent-hi);
+      box-shadow: 0 0 8px rgba(226, 201, 146, 0.85);
+    }
+
+    .hero__title {
+      font-size: 1.58rem;
+      font-weight: 800;
+      line-height: 1.35;
+      color: var(--text-primary);
+      margin-bottom: 8px;
+    }
+
+    .hero__sub {
+      font-size: 0.9rem;
+      color: var(--text-secondary);
+      max-width: 38ch;
+      margin-bottom: 20px;
+    }
+
+    .cta-btn {
+      width: 100%;
+      min-height: 54px;
+      padding: 12px 20px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, #E2C992 0%, #C8AA6E 100%);
+      color: #0B0D14;
+      text-decoration: none;
+      font-size: 1rem;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      box-shadow: 0 10px 28px rgba(200, 170, 110, 0.24);
+      transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease;
+    }
+
+    .cta-btn:active {
+      transform: scale(0.97);
+    }
+
+    .cta-meta {
+      margin-top: 10px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: var(--text-tertiary);
+    }
+
+    /* Smart Notice (IG / iOS) */
+    .notice {
+      width: 100%;
+      margin-top: 14px;
+      padding: 11px 14px;
+      border-radius: 14px;
+      background: rgba(var(--accent-rgb), 0.11);
+      border-inline-start: 2.5px solid var(--accent-hi);
+      color: var(--text-primary);
+      font-size: 0.8rem;
+      line-height: 1.6;
+      text-align: start;
+      display: none;
+    }
+
+    .notice.is-visible {
+      display: block;
+    }
+
+    /* Section */
+    .section {
+      padding: 22px 0;
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    .section:last-of-type {
+      border-bottom: none;
+    }
+
+    .section__eyebrow {
+      font-size: 0.76rem;
+      font-weight: 800;
+      color: var(--accent-hi);
+      letter-spacing: 0.03em;
+      margin-bottom: 12px;
+    }
+
+    /* Borderless iOS Feature List */
+    .feat-list {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .feat-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 13px;
+      padding: 13px 0;
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    .feat-row:first-child {
+      padding-top: 2px;
+    }
+
+    .feat-row:last-child {
+      border-bottom: none;
+      padding-bottom: 2px;
+    }
+
+    .feat-ico {
+      width: 36px;
+      height: 36px;
+      border-radius: 11px;
+      background: rgba(var(--accent-rgb), 0.12);
+      color: var(--accent-hi);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .feat-body h3 {
+      font-size: 0.94rem;
+      font-weight: 800;
+      color: var(--text-primary);
+      margin-bottom: 2px;
+    }
+
+    .feat-body p {
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+      line-height: 1.55;
+    }
+
+    /* Release Notes (synced live from version.json) */
+    .notes-list {
+      list-style: none;
+      padding-inline-start: 14px;
+      border-inline-start: 2px solid rgba(var(--accent-rgb), 0.42);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      font-size: 0.84rem;
+      color: var(--text-secondary);
+    }
+
+    .notes-list li {
+      position: relative;
+      padding-inline-start: 12px;
+    }
+
+    .notes-list li::before {
+      content: '';
+      position: absolute;
+      inset-inline-start: 0;
+      top: 0.65em;
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: var(--accent-hi);
+    }
+
+    /* 3-Step Install Guide */
+    .steps {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .step {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    .step__num {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: rgba(var(--accent-rgb), 0.16);
+      color: var(--accent-hi);
+      font-size: 0.76rem;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .step__text {
+      font-size: 0.83rem;
+      color: var(--text-secondary);
+      line-height: 1.6;
+    }
+
+    .step__text strong {
+      color: var(--text-primary);
+    }
+
+    /* Footer */
+    .footer {
+      padding-top: 18px;
+      border-top: 1px solid var(--hairline);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      text-align: center;
+      font-size: 0.78rem;
+      color: var(--text-tertiary);
+    }
+
+    .footer a {
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand__wordmark">دِينٌ</span>
+        <span class="brand__sub">Deen</span>
+      </div>
+      <button type="button" id="lang-toggle" class="lang-btn">EN</button>
+    </header>
+
+    <section class="hero">
+      <div class="clock-stage" aria-hidden="true">
+        <svg class="clock-svg" viewBox="0 0 260 260" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <radialGradient id="dialGrad" cx="50%" cy="42%" r="60%">
+              <stop offset="0%" stop-color="#151B2B" />
+              <stop offset="68%" stop-color="#0D121E" />
+              <stop offset="100%" stop-color="#070A12" />
+            </radialGradient>
+            <linearGradient id="bezelGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="rgba(226, 201, 146, 0.50)" />
+              <stop offset="50%" stop-color="rgba(140, 165, 220, 0.16)" />
+              <stop offset="100%" stop-color="rgba(226, 201, 146, 0.42)" />
+            </linearGradient>
+          </defs>
+          <circle cx="130" cy="130" r="122" fill="url(#dialGrad)" stroke="url(#bezelGrad)" stroke-width="1.35" />
+          <circle cx="130" cy="130" r="115" fill="none" stroke="rgba(255, 255, 255, 0.08)" stroke-width="0.7" />
+          <circle cx="130" cy="130" r="96" fill="none" stroke="rgba(226, 201, 146, 0.18)" stroke-width="0.7" stroke-dasharray="2 4" />
+          <circle cx="130" cy="130" r="64" fill="none" stroke="rgba(226, 201, 146, 0.14)" stroke-width="0.7" />
+          <g id="clock-dots"></g>
+          <polygon points="130,61 132.4,64.5 130,68 127.6,64.5" fill="#C8AA6E" opacity="0.78" />
+          <text x="130" y="77" text-anchor="middle" fill="#C8AA6E" font-size="7.2" font-weight="700" letter-spacing="2.4" opacity="0.78">ATELIER</text>
+          <g id="hand-hour" transform="rotate(300 130 130)">
+            <line x1="130" y1="138" x2="130" y2="76" stroke="#F0F3FA" stroke-width="4.2" stroke-linecap="round" />
+          </g>
+          <g id="hand-min" transform="rotate(60 130 130)">
+            <line x1="130" y1="140" x2="130" y2="52" stroke="#F0F3FA" stroke-width="2.6" stroke-linecap="round" />
+          </g>
+          <g id="hand-sec" transform="rotate(150 130 130)">
+            <line x1="130" y1="150" x2="130" y2="42" stroke="#E2C992" stroke-width="1.2" stroke-linecap="round" />
+            <circle cx="130" cy="54" r="2.2" fill="#E2C992" />
+          </g>
+          <circle cx="130" cy="130" r="4.5" fill="#E2C992" />
+          <circle cx="130" cy="130" r="2" fill="#0B0D14" />
+        </svg>
+        <div class="hero-icon-badge">
+          <img src="./app-icon.png" alt="Deen App Icon" />
+        </div>
+      </div>
+
+      <div class="ver-pill" id="ver-pill" dir="ltr">
+        <span class="ver-dot"></span>
+        <span id="ver-text">Android • v1.2 • 32 MB</span>
+      </div>
+
+      <h1 class="hero__title" id="hero-title">تطبيق دِينٌ — رفيقك اليومي للقرآن والصلاة</h1>
+      <p class="hero__sub" id="hero-sub">مصحف متكامل، أذان دقيق في الخلفية، تسبيح بأزرار الصوت، قصص الأنبياء أوفلاين، وأذكار واتجاه القبلة — مجاني وبدون إعلانات.</p>
+
+      <a id="download-cta" class="cta-btn" href="https://github.com/hmaki1993/deen/releases/download/v1.2/Deen-v1.2.apk">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+          <polyline points="7 10 12 15 17 10"></polyline>
+          <line x1="12" y1="15" x2="12" y2="3"></line>
+        </svg>
+        <span id="cta-label">تحميل للأندرويد (مجاني)</span>
+      </a>
+      <div class="cta-meta" id="cta-meta">تحديث تلقائي داخل التطبيق • Android 7.0+</div>
+
+      <div id="ig-notice" class="notice"></div>
+      <div id="ios-notice" class="notice"></div>
+    </section>
+
+    <section class="section">
+      <div class="section__eyebrow" id="features-title">مميزات التطبيق</div>
+      <div class="feat-list" id="features-list"></div>
+    </section>
+
+    <section class="section">
+      <div class="section__eyebrow" id="notes-title">ما الجديد في الإصدار</div>
+      <ul class="notes-list" id="notes-list"></ul>
+    </section>
+
+    <section class="section">
+      <div class="section__eyebrow" id="install-title">طريقة التثبيت في ٣ خطوات</div>
+      <div class="steps" id="install-steps"></div>
+    </section>
+
+    <footer class="footer">
+      <span id="footer-copy">تطبيق دِينٌ — صدقة جارية مجانية بدون إعلانات</span>
+      <a href="https://github.com/hmaki1993/deen/releases/latest" target="_blank" rel="noopener">GitHub Releases</a>
+    </footer>
+  </main>
+
+  <script>
+    (function () {
+      const DEFAULT_VER = '1.2';
+      const DEFAULT_URL = 'https://github.com/hmaki1993/deen/releases/download/v1.2/Deen-v1.2.apk';
+      const DEFAULT_NOTES_AR = [
+        'التحديث الآن يتم تحميله وتثبيته مباشرة من داخل التطبيق',
+        'ثيم سماوي فلكي والوضع الداكن كوضع افتراضي للتطبيق والويدجت',
+        'شريط تحكم في ستارة الإشعارات بأيقونة دين وشريط التقدم الحي'
+      ];
+      const DEFAULT_NOTES_EN = [
+        'In-app direct APK download & installation without leaving Deen',
+        'Celestial Night dark clock theme set as the default for app & widget',
+        'Native notification shade media controls with Deen artwork & seek bar'
+      ];
+
+      let lang = 'ar';
+      let remoteManifest = null;
+
+      // Render 12 gold clock dots
+      const dotsGroup = document.getElementById('clock-dots');
+      if (dotsGroup) {
+        const out = [];
+        for (let h = 0; h < 12; h++) {
+          const rad = ((h * 30 - 90) * Math.PI) / 180;
+          const x = 130 + 104 * Math.cos(rad);
+          const y = 130 + 104 * Math.sin(rad);
+          const card = h % 3 === 0;
+          out.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${card ? 2.8 : 1.5}" fill="#E2C992" opacity="${card ? 0.95 : 0.65}" />`);
+        }
+        dotsGroup.innerHTML = out.join('');
+      }
+
+      // Live ticking clock
+      const hEl = document.getElementById('hand-hour');
+      const mEl = document.getElementById('hand-min');
+      const sEl = document.getElementById('hand-sec');
+      const tickClock = () => {
+        const now = new Date();
+        const ms = now.getMilliseconds();
+        const sec = now.getSeconds() + ms / 1000;
+        const min = now.getMinutes() + sec / 60;
+        const hr = (now.getHours() % 12) + min / 60;
+        if (hEl) hEl.setAttribute('transform', `rotate(${(hr * 30).toFixed(2)} 130 130)`);
+        if (mEl) mEl.setAttribute('transform', `rotate(${(min * 6).toFixed(2)} 130 130)`);
+        if (sEl) sEl.setAttribute('transform', `rotate(${(sec * 6).toFixed(2)} 130 130)`);
+      };
+      tickClock();
+      setInterval(tickClock, 1000);
+
+      const ICONS = {
+        quran: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>',
+        adhan: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
+        tasbeeh: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>',
+        stories: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
+        qibla: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>'
+      };
+
+      const COPY = {
+        ar: {
+          toggle: 'EN',
+          title: 'تطبيق دِينٌ — رفيقك اليومي للقرآن والصلاة',
+          sub: 'مصحف متكامل، أذان دقيق في الخلفية، تسبيح بأزرار الصوت، قصص الأنبياء أوفلاين، وأذكار واتجاه القبلة — مجاني وبدون إعلانات.',
+          cta: 'تحميل للأندرويد (مجاني)',
+          meta: 'تحديث تلقائي داخل التطبيق • Android 7.0+',
+          igNotice: 'لو فتحت الرابط من متصفح إنستجرام وما بدأش التحميل، اضغط على <strong>(⋯)</strong> بالأعلى واختر <strong>فتح في المتصفح (Chrome)</strong>.',
+          iosNotice: 'ملاحظة: النسخة الحالية متاحة لهواتف <strong>الأندرويد (APK)</strong> فقط لتشغيل الأذان في الخلفية والتسبيح بأزرار الصوت.',
+          featuresTitle: 'مميزات التطبيق',
+          features: [
+            { ico: 'quran', title: 'القرآن الكريم والمصحف والتفسير', desc: 'قراءة بالصفحات، بحث فوري وسجل بحث، تفسير، وتلاوات بدون تقطيع مع التحكم من ستارة الإشعارات.' },
+            { ico: 'adhan', title: 'مواقيت الصلاة والأذان التلقائي', desc: 'أذان دقيق حسب موقعك بالـ GPS، تنبيه قبل الصلاة، الإقامة، وكتم الأذان بقلب الموبايل.' },
+            { ico: 'tasbeeh', title: 'التسبيح بأزرار الصوت والويدجت', desc: 'سبّح بأزرار الصوت والشاشة مقفولة مع ويدجت ساعة وسجل يومي على الشاشة الرئيسية.' },
+            { ico: 'stories', title: 'قصص الأنبياء (قراءة واستماع)', desc: 'قصص للكبار والأطفال مع حلقات صوتية للشيوخ وإمكانية التحميل أوفلاين.' },
+            { ico: 'qibla', title: 'الأذكار اليومية واتجاه القبلة', desc: 'أذكار الصباح والمساء، أدعيتي الخاصة، وبوصلة قبلة دقيقة.' }
+          ],
+          notesTitle: 'ما الجديد في الإصدار',
+          installTitle: 'طريقة التثبيت في ٣ خطوات',
+          steps: [
+            'اضغط على <strong>تحميل للأندرويد</strong> وانتظر اكتمال تنزيل ملف <code>Deen.apk</code>.',
+            'افتح الملف واضغط <strong>السماح بالتثبيت من هذا المصدر</strong> إذا طُلب منك لأول مرة.',
+            'لو ظهرت رسالة <strong>Google Play Protect</strong> الخضراء، اضغط <strong>Scan app</strong> للتأكد إنه سليم وثبّت فوراً.'
+          ],
+          footer: 'تطبيق دِينٌ — صدقة جارية مجانية بدون إعلانات'
+        },
+        en: {
+          toggle: 'عربي',
+          title: 'Deen — Your Daily Quran & Prayer Companion',
+          sub: 'Full Mushaf & Tafsir, exact background Adhan, screen-off volume-key Tasbeeh, offline Prophets’ Stories, Azkar & Qibla — 100% free & ad-free.',
+          cta: 'Download for Android (Free)',
+          meta: 'Automatic in-app updates • Android 7.0+',
+          igNotice: 'Opened inside Instagram? If the download does not start, tap <strong>(⋯)</strong> at the top and choose <strong>Open in Browser (Chrome)</strong>.',
+          iosNotice: 'Note: This release is currently for <strong>Android (APK)</strong> only to support background Adhan & volume-key Tasbeeh.',
+          featuresTitle: 'App Highlights',
+          features: [
+            { ico: 'quran', title: 'Quran, Mushaf & Tafsir', desc: 'Page-by-page Mushaf, instant search history, Tafsir, and gapless recitations with shade media controls.' },
+            { ico: 'adhan', title: 'Exact Prayer Times & Adhan', desc: 'GPS-accurate Adhan in background, pre-prayer & Iqamah alerts, and flip-to-mute.' },
+            { ico: 'tasbeeh', title: 'Volume-Key Tasbeeh & Widgets', desc: 'Count silently with volume buttons while screen is off, plus home-screen clock & prayer widgets.' },
+            { ico: 'stories', title: 'Prophets’ Stories (Read & Audio)', desc: 'Adult & kids editions plus downloadable Sheikh MP3 episodes for offline listening.' },
+            { ico: 'qibla', title: 'Daily Azkar & Qibla Compass', desc: 'Morning/Evening Azkar, custom Duas, and accurate live Qibla compass.' }
+          ],
+          notesTitle: 'What’s New',
+          installTitle: 'Install in 3 Easy Steps',
+          steps: [
+            'Tap <strong>Download for Android</strong> and wait for <code>Deen.apk</code> to finish downloading.',
+            'Open the file and tap <strong>Allow from this source</strong> if Android asks on first install.',
+            'If Google Play Protect recommends a scan, tap <strong>Scan app</strong> and install safely.'
+          ],
+          footer: 'Deen App — Free & Ad-Free Islamic Companion'
+        }
+      };
+
+      const ua = navigator.userAgent || '';
+      const isInAppBrowser = /Instagram|FBAN|FBAV/i.test(ua);
+      const isIOS = /iPhone|iPad|iPod/i.test(ua);
+
+      function render() {
+        const c = COPY[lang];
+        document.documentElement.lang = lang;
+        document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+
+        document.getElementById('lang-toggle').textContent = c.toggle;
+        document.getElementById('hero-title').textContent = c.title;
+        document.getElementById('hero-sub').textContent = c.sub;
+        document.getElementById('cta-label').textContent = c.cta;
+        document.getElementById('cta-meta').textContent = c.meta;
+        document.getElementById('features-title').textContent = c.featuresTitle;
+        document.getElementById('notes-title').textContent = c.notesTitle;
+        document.getElementById('install-title').textContent = c.installTitle;
+        document.getElementById('footer-copy').textContent = c.footer;
+
+        const verName = remoteManifest?.versionName || DEFAULT_VER;
+        const dlUrl = remoteManifest?.downloadUrl || DEFAULT_URL;
+        document.getElementById('ver-text').textContent = `Android • v${verName} • 32 MB`;
+        document.getElementById('download-cta').setAttribute('href', dlUrl);
+
+        const igEl = document.getElementById('ig-notice');
+        igEl.innerHTML = c.igNotice;
+        igEl.classList.toggle('is-visible', isInAppBrowser);
+
+        const iosEl = document.getElementById('ios-notice');
+        iosEl.innerHTML = c.iosNotice;
+        iosEl.classList.toggle('is-visible', isIOS);
+
+        document.getElementById('features-list').innerHTML = c.features
+          .map(
+            (f) => `
+              <div class="feat-row">
+                <div class="feat-ico">${ICONS[f.ico]}</div>
+                <div class="feat-body">
+                  <h3>${f.title}</h3>
+                  <p>${f.desc}</p>
+                </div>
+              </div>
+            `
+          )
+          .join('');
+
+        const notes = lang === 'ar'
+          ? (Array.isArray(remoteManifest?.notesAr) && remoteManifest.notesAr.length ? remoteManifest.notesAr : DEFAULT_NOTES_AR)
+          : (Array.isArray(remoteManifest?.notesEn) && remoteManifest.notesEn.length ? remoteManifest.notesEn : DEFAULT_NOTES_EN);
+        document.getElementById('notes-list').innerHTML = notes.map((n) => `<li>${n}</li>`).join('');
+
+        document.getElementById('install-steps').innerHTML = c.steps
+          .map(
+            (s, i) => `
+              <div class="step">
+                <span class="step__num">${i + 1}</span>
+                <p class="step__text">${s}</p>
+              </div>
+            `
+          )
+          .join('');
+      }
+
+      document.getElementById('lang-toggle')?.addEventListener('click', () => {
+        lang = lang === 'ar' ? 'en' : 'ar';
+        render();
+      });
+
+      render();
+
+      fetch(`https://raw.githubusercontent.com/hmaki1993/deen/master/version.json?t=${Date.now()}`, { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data && typeof data.downloadUrl === 'string' && data.downloadUrl.startsWith('https://')) {
+            remoteManifest = data;
+            render();
+          }
+        })
+        .catch(() => {});
+    })();
+  </script>
+</body>
+</html>
