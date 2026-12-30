@@ -124,7 +124,11 @@ public class DeenSystemPlugin extends Plugin {
                             controller.show(WindowInsetsCompat.Type.systemBars());
                         }
                     } else {
-                        activity.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+                        activity.setRequestedOrientation(
+                            MainActivity.isTabletDevice(activity)
+                                ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                                : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                        );
                         if (controller != null) {
                             controller.show(WindowInsetsCompat.Type.systemBars());
                         }

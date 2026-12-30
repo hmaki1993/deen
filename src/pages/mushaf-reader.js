@@ -2530,8 +2530,10 @@ function autoFitMushafPage(wrapper, computeBaseOnly = false, fastRotationPass = 
   const textContainers = wrapper.querySelectorAll('.mushaf-text-container');
   if (!inner || !bodyEl || textContainers.length === 0) return true;
 
-  // In landscape reading mode, CSS handles comfortable scrolling typography directly
-  if (window.matchMedia('(orientation: landscape)').matches) {
+  // In short-phone landscape reading mode, CSS handles comfortable scrolling typography directly;
+  // tall tablets (>=600px) in landscape still use crisp full-page Mushaf auto-fit!
+  const isShortLandscape = () => window.matchMedia('(orientation: landscape) and (max-height: 599px)').matches;
+  if (isShortLandscape()) {
     textContainers.forEach((tc) => {
       tc.style.fontSize = '';
       tc.style.lineHeight = '';
@@ -2543,9 +2545,10 @@ function autoFitMushafPage(wrapper, computeBaseOnly = false, fastRotationPass = 
   const availH = wrapper.clientHeight;
   if (availH <= 0 || availW <= 0) return true;
 
+  const isTabletVp = availW >= 600;
   const pageNum = wrapper.dataset.page;
   const activeStyleId = wrapper.closest('.page--mushaf-reader')?.dataset?.mushafStyle || getInitialMushafStyle();
-  const fitKey = `v16:${activeStyleId}:${pageNum}:${availW}x${availH}`;
+  const fitKey = `v17:${activeStyleId}:${pageNum}:${availW}x${availH}`;
   const fontsLoaded = !document.fonts || document.fonts.status === 'loaded';
   const cachedFit = !forceRecalc ? pageFitCache.get(fitKey) : null;
   if (cachedFit) {
@@ -2588,13 +2591,13 @@ function autoFitMushafPage(wrapper, computeBaseOnly = false, fastRotationPass = 
   // Compact full-viewport chrome reserves only slim top/bottom margin (~62px total) so Quran text is BIG & CLEAR!
   const reservedH = 68 + headerBanners * 42 + bismillahs * 28;
   const usableH = Math.max(280, availH - reservedH);
-  const usableW = Math.max(240, availW - 16);
+  const usableW = Math.min(720, Math.max(240, availW - 16));
 
   // Breathable Mushaf line rhythm — prevents high waqf marks (ۖ ۗ ۚ) from touching the line above!
   const targetLh = isShortPage ? 2.26 : 2.2;
   const effectiveChars = Math.max(40, baseChars + ayahCount * 1.9);
   let sz = Math.sqrt((usableW * usableH) / (effectiveChars * 0.44 * targetLh));
-  sz = Math.min(isShortPage ? 26.5 : 24.5, Math.max(15.5, sz));
+  sz = Math.min(isShortPage ? (isTabletVp ? 34.5 : 26.5) : (isTabletVp ? 30.5 : 24.5), Math.max(15.5, sz));
 
   const applySize = (px) => {
     const lhVal = isShortPage ? 2.26 : 2.2;
@@ -2670,7 +2673,7 @@ function autoFitMushafPage(wrapper, computeBaseOnly = false, fastRotationPass = 
 
     // Direct O(1) mathematical fit calibrated for Amiri Bold (zero multi-reflow loop bugs!)
     const mathSz = Math.min(
-      isShortPage ? 26.0 : 23.0,
+      isShortPage ? (isTabletVp ? 34.0 : 26.0) : (isTabletVp ? 29.5 : 23.0),
       Math.max(15.0, Math.sqrt((usableW * frameMaxH) / (effectiveChars * 0.42 * targetLh)))
     );
     result = applySize(mathSz);
@@ -2707,7 +2710,7 @@ function autoFitMushafPage(wrapper, computeBaseOnly = false, fastRotationPass = 
       let roSteps = 0;
       const ro = new ResizeObserver(() => {
         if (!isMounted || vp.dataset.fontScale !== 'fit') return;
-        if (window.matchMedia('(orientation: landscape)').matches) return;
+        if (isShortLandscape()) return;
         const hNow = getContentH();
         if (hNow <= frameMaxH) return;
         if (roSteps >= 4) {

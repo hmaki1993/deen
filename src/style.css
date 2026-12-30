@@ -995,8 +995,8 @@ body[data-home-theme="celestial_rings"] {
 
 .luxury-clock-wrap {
   position: relative;
-  width: min(64vw, 244px);
-  height: min(64vw, 244px);
+  width: clamp(164px, min(64vw, 33dvh), 248px);
+  height: clamp(164px, min(64vw, 33dvh), 248px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3988,8 +3988,8 @@ body.fullscreen-mushaf .mushaf-viewport[data-font-scale="fit"] .mushaf-page-cont
 }
 
 .compass-ring {
-  width: 276px;
-  height: 276px;
+  width: clamp(204px, min(72vw, 37dvh), 284px);
+  height: clamp(204px, min(72vw, 37dvh), 284px);
   border-radius: 50%;
   border: none;
   display: flex;
@@ -4050,10 +4050,10 @@ body.fullscreen-mushaf .mushaf-viewport[data-font-scale="fit"] .mushaf-page-cont
   user-select: none;
 }
 
-.compass-cardinal--n { top: 58px; left: 50%; transform: translateX(-50%); color: var(--accent-highlight); }
-.compass-cardinal--s { bottom: 58px; left: 50%; transform: translateX(-50%); }
-.compass-cardinal--e { right: 60px; top: 50%; transform: translateY(-50%); }
-.compass-cardinal--w { left: 60px; top: 50%; transform: translateY(-50%); }
+.compass-cardinal--n { top: 21%; left: 50%; transform: translateX(-50%); color: var(--accent-highlight); }
+.compass-cardinal--s { bottom: 21%; left: 50%; transform: translateX(-50%); }
+.compass-cardinal--e { right: 21.5%; top: 50%; transform: translateY(-50%); }
+.compass-cardinal--w { left: 21.5%; top: 50%; transform: translateY(-50%); }
 
 /* NO CSS transition on .compass-needle — JS low-pass filter handles smooth unwrapped rotation! */
 .compass-needle {
@@ -4315,8 +4315,8 @@ body.fullscreen-mushaf .mushaf-viewport[data-font-scale="fit"] .mushaf-page-cont
 
 .tasbeeh-ring-tap {
   position: relative;
-  width: 176px;
-  height: 176px;
+  width: clamp(148px, min(46vw, 23dvh), 184px);
+  height: clamp(148px, min(46vw, 23dvh), 184px);
   border-radius: 50%;
   display: flex;
   flex-direction: column;
@@ -12230,4 +12230,153 @@ body.story-audio-active #page-container {
   left: auto;
   right: 3px;
   transform: translate3d(calc(var(--tab-idx, 0) * -100%), 0, 0);
+}
+
+/* ==========================================================================
+   RESPONSIVE POLISH: ALL PHONES (320px-430px) & TABLETS (600px-1366px)
+   ========================================================================== */
+@media (max-width: 360px) {
+  .quran-header-row {
+    gap: 8px;
+  }
+  .quran-page-title {
+    font-size: 1.12rem;
+  }
+  .page--quran-list .quran-quick-actions {
+    gap: 5px;
+  }
+  .page--quran-list .quran-icon-btn.quran-top-btn {
+    width: 32px;
+    height: 32px;
+  }
+  .story-mp3-bar,
+  .audio-player {
+    padding: 8px 10px 6px;
+    width: calc(100% - 14px);
+  }
+  .ap-btn {
+    width: 28px;
+    height: 28px;
+  }
+  .ap-btn--main {
+    width: 34px;
+    height: 34px;
+  }
+  .tasbeeh-ring-count {
+    font-size: 2.6rem;
+  }
+  .tasbeeh-subbtn {
+    font-size: 0.78rem;
+    padding: 8px 8px;
+  }
+  .home-clock-prayer__name {
+    font-size: 1.55rem;
+  }
+  .home-clock-prayer__timer {
+    font-size: 1.4rem;
+  }
+}
+
+@media (max-height: 680px) {
+  .home-clock-stage {
+    gap: 10px;
+  }
+  .home-clock-location {
+    font-size: 1.12rem;
+  }
+  .home-clock-dates {
+    gap: 3px;
+    font-size: 0.74rem;
+  }
+  .home-clock-prayer__name {
+    font-size: 1.55rem;
+  }
+  .home-clock-prayer__timer {
+    font-size: 1.42rem;
+  }
+  body.story-audio-active.home-no-scroll .luxury-clock-wrap,
+  body.audio-active.home-no-scroll .luxury-clock-wrap {
+    width: min(50vw, 25dvh);
+    height: min(50vw, 25dvh);
+  }
+}
+
+@media (min-width: 768px) {
+  .app-header {
+    padding-left: max(28px, env(safe-area-inset-left, 28px));
+    padding-right: max(28px, env(safe-area-inset-right, 28px));
+  }
+  .bottom-nav {
+    justify-content: center;
+    gap: 10px;
+  }
+  .bottom-nav .nav-tab {
+    flex: 0 1 108px;
+    max-width: 108px;
+  }
+  .page:not(.page--home-minimal):not(.page--mushaf-reader):not(.page--quran-reader) {
+    max-width: 820px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 28px 36px 36px;
+  }
+  .page--tasbeeh .tasbeeh-hero__actions {
+    max-width: 460px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  .tasbeeh-ring-tap {
+    width: 210px;
+    height: 210px;
+  }
+  .audio-player,
+  .story-mp3-bar,
+  .audio-settings-card {
+    max-width: 540px;
+  }
+  .mushaf-sheet-card,
+  .khatmah-modal-card {
+    max-width: 540px;
+    margin: 0 auto;
+  }
+}
+
+@media (min-width: 1024px) {
+  .page:not(.page--home-minimal):not(.page--mushaf-reader):not(.page--quran-reader) {
+    max-width: 920px;
+    padding: 32px 44px 40px;
+  }
+}
+
+@media (min-width: 768px) and (min-height: 600px) {
+  .home-clock-stage {
+    max-width: 480px;
+    gap: 26px;
+  }
+  .luxury-clock-wrap {
+    width: clamp(250px, min(38vw, 38dvh), 330px);
+    height: clamp(250px, min(38vw, 38dvh), 330px);
+  }
+  .compass-ring {
+    width: clamp(276px, min(40vw, 42dvh), 350px);
+    height: clamp(276px, min(40vw, 42dvh), 350px);
+  }
+}
+
+@media (orientation: landscape) and (min-width: 768px) and (min-height: 600px) {
+  .page--mushaf-reader .mushaf-page-inner {
+    max-width: min(740px, 88vw) !important;
+    height: 100% !important;
+  }
+  .page--mushaf-reader .mushaf-page-container {
+    overflow-y: hidden !important;
+  }
+  .page--mushaf-reader .mushaf-page-frame,
+  .page--mushaf-reader .mushaf-page-body {
+    height: auto;
+    flex: 1 !important;
+  }
+  .page--mushaf-reader .mushaf-text-container {
+    font-size: var(--mushaf-fit-fs, 26px) !important;
+  }
 }

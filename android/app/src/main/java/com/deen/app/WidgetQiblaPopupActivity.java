@@ -122,9 +122,15 @@ public class WidgetQiblaPopupActivity extends Activity implements SensorEventLis
         ));
         card.addView(title);
 
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        int screenW = dm.widthPixels;
+        int screenH = dm.heightPixels;
+        int cardW = Math.min(dp(340), screenW - dp(28));
+        int compassSize = Math.max(dp(180), Math.min(dp(276), Math.min(cardW - dp(44), screenH - dp(190))));
+
         // 60/120 FPS Hardware-Accelerated Compass View
         compassView = new QiblaCompassView(this, qiblaBearing, palette);
-        LinearLayout.LayoutParams compassLp = new LinearLayout.LayoutParams(dp(276), dp(276));
+        LinearLayout.LayoutParams compassLp = new LinearLayout.LayoutParams(compassSize, compassSize);
         compassLp.topMargin = dp(12);
         compassLp.bottomMargin = dp(12);
         compassView.setLayoutParams(compassLp);
@@ -145,7 +151,7 @@ public class WidgetQiblaPopupActivity extends Activity implements SensorEventLis
         card.addView(statusView);
 
         FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
-            dp(324),
+            cardW,
             ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.CENTER
         );

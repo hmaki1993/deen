@@ -170,8 +170,10 @@ public class TasbeehWidgetSettingsActivity extends Activity {
 
         card.addView(actionsRow);
 
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int cardW = Math.min(dp(380), screenW - dp(32));
         FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
+            cardW,
             FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM
         );

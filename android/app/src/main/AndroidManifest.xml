@@ -64,7 +64,7 @@
         <activity
             android:name=".WidgetQiblaPopupActivity"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
-            android:screenOrientation="portrait"
+            android:screenOrientation="unspecified"
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:noHistory="true"

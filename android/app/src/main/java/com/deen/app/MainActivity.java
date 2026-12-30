@@ -77,6 +77,11 @@ public class MainActivity extends BridgeActivity {
         return foregroundWindowFocused;
     }
 
+    public static boolean isTabletDevice(android.content.Context ctx) {
+        if (ctx == null) return false;
+        return ctx.getResources().getConfiguration().smallestScreenWidthDp >= 600;
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         // Switch away from splash launch theme immediately so popups/dialogs/selection bars never inherit @drawable/splash
@@ -108,8 +113,12 @@ public class MainActivity extends BridgeActivity {
         );
 
         super.onCreate(savedInstanceState);
-        // Keep the rest of the app cleanly in Portrait; only the Mushaf reader rotates via its dedicated button
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        // Allow free rotation on tablets; keep phones cleanly in Portrait except Mushaf landscape mode
+        setRequestedOrientation(
+            isTabletDevice(this)
+                ? ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        );
 
         configureSystemBars();
         installSafeWebChromeClient();
