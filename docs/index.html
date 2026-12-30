@@ -99,45 +99,46 @@
     .nav__brand {
       display: inline-flex;
       align-items: baseline;
-      gap: 8px;
       text-decoration: none;
     }
 
     .nav__wordmark {
       font-family: 'Aref Ruqaa', serif;
-      font-size: 1.65rem;
+      font-size: 1.7rem;
       font-weight: 700;
       color: var(--accent-hi);
       line-height: 1;
     }
 
-    .nav__sub {
-      font-size: 0.78rem;
-      font-weight: 600;
-      color: var(--text-secondary);
-      letter-spacing: 0.02em;
-    }
-
     .nav__actions {
       display: inline-flex;
       align-items: center;
-      gap: 18px;
+      gap: 0;
+      transition: gap 220ms ease;
+    }
+
+    .nav.show-cta .nav__actions {
+      gap: 12px;
     }
 
     .nav__lang {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
       border: none;
       background: transparent;
-      color: var(--text-secondary);
+      color: var(--text-primary);
       font-family: inherit;
       font-size: 0.84rem;
       font-weight: 700;
       cursor: pointer;
       padding: 4px 2px;
-      transition: color 150ms ease;
+      transition: color 150ms ease, opacity 150ms ease;
     }
 
     .nav__lang:active {
       color: var(--accent-hi);
+      opacity: 0.8;
     }
 
     .nav__mini-cta {
@@ -146,17 +147,20 @@
       color: #07090F;
       font-size: 0.78rem;
       font-weight: 800;
-      padding: 6px 14px;
+      max-width: 0;
+      padding: 6px 0;
+      overflow: hidden;
+      white-space: nowrap;
       border-radius: 999px;
       opacity: 0;
-      transform: translateY(-4px);
       pointer-events: none;
-      transition: opacity 220ms ease, transform 220ms ease;
+      transition: opacity 220ms ease, max-width 220ms ease, padding 220ms ease;
     }
 
     .nav.show-cta .nav__mini-cta {
+      max-width: 110px;
+      padding: 6px 14px;
       opacity: 1;
-      transform: translateY(0);
       pointer-events: auto;
     }
 
@@ -457,11 +461,20 @@
   <nav class="nav" id="topbar">
     <div class="nav__inner">
       <a href="#top" class="nav__brand">
-        <span class="nav__wordmark">دِينٌ</span>
-        <span class="nav__sub">Deen</span>
+        <span class="nav__wordmark" id="nav-brand-text">دِينٌ</span>
       </a>
       <div class="nav__actions">
-        <button type="button" id="lang-toggle" class="nav__lang">EN</button>
+        <button type="button" id="lang-toggle" class="nav__lang" aria-label="Switch language">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m5 8 6 6"></path>
+            <path d="m4 14 6-6 2-3"></path>
+            <path d="M2 5h12"></path>
+            <path d="M7 2h1"></path>
+            <path d="m22 22-5-10-5 10"></path>
+            <path d="M14 18h6"></path>
+          </svg>
+          <span id="lang-label">EN</span>
+        </button>
         <a id="nav-cta" class="nav__mini-cta" href="https://github.com/hmaki1993/deen/releases/download/v1.2/Deen-v1.2.apk">تحميل</a>
       </div>
     </div>
@@ -703,7 +716,8 @@
         document.documentElement.lang = lang;
         document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
 
-        document.getElementById('lang-toggle').textContent = c.toggle;
+        document.getElementById('nav-brand-text').textContent = lang === 'ar' ? 'دِينٌ' : 'Deen';
+        document.getElementById('lang-label').textContent = c.toggle;
         document.getElementById('nav-cta').textContent = c.miniCta;
         document.getElementById('hero-title').textContent = c.title;
         document.getElementById('hero-sub').textContent = c.sub;
