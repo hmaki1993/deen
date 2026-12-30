@@ -169,8 +169,36 @@ function setMushafOrientation(landscape) {
   } catch {}
 }
 let mushafZoom = 1.0;
-const MUSHAF_ZOOM_MIN = 1.0;
-const MUSHAF_ZOOM_MAX = 2.2;
+const MUSHAF_ZOOM_STOPS = [1.0, 1.3, 1.6, 1.9, 2.2];
+const MUSHAF_ZOOM_MIN = MUSHAF_ZOOM_STOPS[0];
+const MUSHAF_ZOOM_MAX = MUSHAF_ZOOM_STOPS[MUSHAF_ZOOM_STOPS.length - 1];
+
+function nearestZoomStopIdx(val) {
+  const num = Number(val) || 1.0;
+  let bestIdx = 0;
+  let bestDiff = Math.abs(num - MUSHAF_ZOOM_STOPS[0]);
+  for (let i = 1; i < MUSHAF_ZOOM_STOPS.length; i++) {
+    const diff = Math.abs(num - MUSHAF_ZOOM_STOPS[i]);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+function triggerZoomHaptic(style = 'step') {
+  try {
+    const plugin = window.Capacitor?.Plugins?.DeenSystem;
+    if (plugin?.hapticTick) {
+      plugin.hapticTick({ style }).catch(() => {});
+      return;
+    }
+  } catch {}
+  try {
+    if (navigator.vibrate) navigator.vibrate(style === 'bound' ? 18 : 12);
+  } catch {}
+}
 const loadedPages = new Set();
 const pageCache = new Map();
 const pageFitCache = new Map();
@@ -1612,6 +1640,25 @@ function bindHeaderAndModalEvents(container) {
 
   let zoomPillTimer = null;
   let lastZoomPillPct = -1;
+  const hideZoomPill = (delayMs = 0) => {
+    if (zoomPillTimer) {
+      clearTimeout(zoomPillTimer);
+      zoomPillTimer = null;
+    }
+    const pill = document.getElementById('mushaf-zoom-pill');
+    if (!pill) return;
+    if (delayMs <= 0) {
+      pill.classList.remove('is-visible', 'is-resettable');
+      lastZoomPillPct = -1;
+      return;
+    }
+    zoomPillTimer = setTimeout(() => {
+      zoomPillTimer = null;
+      pill.classList.remove('is-visible', 'is-resettable');
+      lastZoomPillPct = -1;
+    }, delayMs);
+  };
+
   const showZoomPill = (zoomVal, isLivePinch = false) => {
     const pill = document.getElementById('mushaf-zoom-pill');
     if (!pill) return;
@@ -1619,19 +1666,22 @@ function bindHeaderAndModalEvents(container) {
 
     if (isLivePinch) {
       if (!pill.classList.contains('is-visible')) {
-        if (zoomPillTimer) {
-          clearTimeout(zoomPillTimer);
-          zoomPillTimer = null;
-        }
         pill.setAttribute('dir', 'ltr');
         pill.classList.remove('is-resettable');
         pill.classList.add('is-visible');
         lastZoomPillPct = -10;
       }
-      if (Math.abs(pct - lastZoomPillPct) >= 4) {
+      if (pct !== lastZoomPillPct) {
         lastZoomPillPct = pct;
         pill.textContent = pct <= 102 ? '100%' : `${pct}%`;
       }
+      // Safety watchdog: never leave pill stuck if a touch gesture is interrupted/canceled
+      if (zoomPillTimer) clearTimeout(zoomPillTimer);
+      zoomPillTimer = setTimeout(() => {
+        zoomPillTimer = null;
+        pill.classList.remove('is-visible', 'is-resettable');
+        lastZoomPillPct = -1;
+      }, 1500);
       return;
     }
 
@@ -1649,9 +1699,10 @@ function bindHeaderAndModalEvents(container) {
     }
     if (zoomPillTimer) clearTimeout(zoomPillTimer);
     zoomPillTimer = setTimeout(() => {
+      zoomPillTimer = null;
       pill.classList.remove('is-visible', 'is-resettable');
       lastZoomPillPct = -1;
-    }, isResettable ? 1500 : 750);
+    }, isResettable ? 1200 : 650);
   };
 
   const zoomPillEl = document.getElementById('mushaf-zoom-pill');
@@ -1688,7 +1739,7 @@ function bindHeaderAndModalEvents(container) {
 
   const applyMushafZoom = (nextZoom, { showPill = false, persist = true } = {}) => {
     const clamped = Math.max(MUSHAF_ZOOM_MIN, Math.min(MUSHAF_ZOOM_MAX, Number(nextZoom) || 1.0));
-    mushafZoom = clamped <= 1.05 ? 1.0 : Number(clamped.toFixed(2));
+    mushafZoom = MUSHAF_ZOOM_STOPS[nearestZoomStopIdx(clamped)];
     const isFit = mushafZoom === 1.0;
 
     const vp = document.getElementById('mushaf-viewport');
@@ -1758,24 +1809,40 @@ function bindHeaderAndModalEvents(container) {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.preventDefault();
     e.stopPropagation();
-    applyMushafZoom(mushafZoom - 0.15, { showPill: false, persist: true });
+    const curIdx = nearestZoomStopIdx(mushafZoom);
+    const nextIdx = Math.max(0, curIdx - 1);
+    if (nextIdx !== curIdx) {
+      triggerZoomHaptic(nextIdx === 0 ? 'bound' : 'step');
+      applyMushafZoom(MUSHAF_ZOOM_STOPS[nextIdx], { showPill: false, persist: true });
+    }
   });
   document.getElementById('mushaf-zoom-in-btn')?.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.preventDefault();
     e.stopPropagation();
-    applyMushafZoom(mushafZoom + 0.15, { showPill: false, persist: true });
+    const curIdx = nearestZoomStopIdx(mushafZoom);
+    const nextIdx = Math.min(MUSHAF_ZOOM_STOPS.length - 1, curIdx + 1);
+    if (nextIdx !== curIdx) {
+      triggerZoomHaptic(nextIdx === MUSHAF_ZOOM_STOPS.length - 1 ? 'bound' : 'step');
+      applyMushafZoom(MUSHAF_ZOOM_STOPS[nextIdx], { showPill: false, persist: true });
+    }
   });
   document.getElementById('mushaf-zoom-reset-btn')?.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.preventDefault();
     e.stopPropagation();
+    triggerZoomHaptic('bound');
     applyMushafZoom(1.0, { showPill: false, persist: true });
   });
   document.getElementById('mushaf-zoom-slider')?.addEventListener('input', (e) => {
     const val = Number(e.target.value);
     if (Number.isFinite(val)) {
-      applyMushafZoom(val / 100, { showPill: false, persist: true });
+      const nextIdx = nearestZoomStopIdx(val / 100);
+      const nextStop = MUSHAF_ZOOM_STOPS[nextIdx];
+      if (Math.abs(nextStop - mushafZoom) >= 0.01) {
+        triggerZoomHaptic(nextIdx === 0 || nextIdx === MUSHAF_ZOOM_STOPS.length - 1 ? 'bound' : 'step');
+        applyMushafZoom(nextStop, { showPill: false, persist: true });
+      }
     }
   });
 
@@ -1914,6 +1981,7 @@ function bindHeaderAndModalEvents(container) {
 
     vpForZoom._getZoom = () => mushafZoom;
     vpForZoom._previewZoom = (z) => showZoomPill(z, true);
+    vpForZoom._hideZoomPill = hideZoomPill;
     vpForZoom._setZoom = (z, showPill = true) => applyMushafZoom(z, { showPill, persist: true });
   }
 
@@ -2099,6 +2167,9 @@ function setupDelegatedViewportEvents(viewport) {
 
   let pinchAnchorAyahId = null;
   let pinchAnchorAyahTopOffset = 0;
+  let pinchStartStopIdx = 0;
+  let pinchCurrentStopIdx = 0;
+  let pinchLockedStepDir = 0;
 
   const commitPinch = (shouldCommit) => {
     if (pinchRafId) {
@@ -2110,8 +2181,8 @@ function setupDelegatedViewportEvents(viewport) {
     const anchorY = pinchAnchorViewportY;
     const anchorAyahId = pinchAnchorAyahId;
     const anchorAyahOffset = pinchAnchorAyahTopOffset;
-    const nextZoom = pinchTargetZoom <= 1.05 ? 1.0 : Number(pinchTargetZoom.toFixed(2));
-    const changed = Math.abs(nextZoom - pinchStartZoom) >= 0.02;
+    const nextZoom = MUSHAF_ZOOM_STOPS[pinchCurrentStopIdx] ?? 1.0;
+    const changed = Math.abs(nextZoom - pinchStartZoom) >= 0.01;
     pinchTargetInner = null;
     pinchTargetPage = null;
     pinchAnchorAyahId = null;
@@ -2141,6 +2212,9 @@ function setupDelegatedViewportEvents(viewport) {
       }
       return;
     }
+
+    // Always dismiss the zoom pill cleanly when pinch ends with no step change (e.g., stuck at 100%)
+    viewport._hideZoomPill?.(220);
 
     if (!el || !el.style.transform) {
       clearPinchInlineStyles(el);
@@ -2197,7 +2271,10 @@ function setupDelegatedViewportEvents(viewport) {
     pinchSessionBlocked = true;
     pinchStartDist = Math.max(20, getTouchDist(e.touches[0], e.touches[1]));
     pinchStartZoom = viewport._getZoom ? viewport._getZoom() : mushafZoom;
-    pinchTargetZoom = pinchStartZoom;
+    pinchStartStopIdx = nearestZoomStopIdx(pinchStartZoom);
+    pinchCurrentStopIdx = pinchStartStopIdx;
+    pinchLockedStepDir = 0;
+    pinchTargetZoom = MUSHAF_ZOOM_STOPS[pinchStartStopIdx];
     pinchVisualScale = 1.0;
     pinchSmoothedScale = 1.0;
     pinchHitBound = false;
@@ -2254,22 +2331,35 @@ function setupDelegatedViewportEvents(viewport) {
       }
       const dist = getTouchDist(e.touches[0], e.touches[1]);
       const rawRatio = dist / pinchStartDist;
-      const boostedRatio = 1.0 + (rawRatio - 1.0) * 1.15;
-      const unclampedZoom = pinchStartZoom * Math.max(0.32, boostedRatio);
-      const clampedZoom = Math.max(MUSHAF_ZOOM_MIN, Math.min(MUSHAF_ZOOM_MAX, unclampedZoom));
-      pinchTargetZoom = clampedZoom;
+      if (pinchLockedStepDir === 0) {
+        if (rawRatio >= 1.12) pinchLockedStepDir = 1;
+        else if (rawRatio <= 0.88) pinchLockedStepDir = -1;
+      } else if (pinchLockedStepDir === 1 && rawRatio <= 1.03) {
+        pinchLockedStepDir = 0;
+      } else if (pinchLockedStepDir === -1 && rawRatio >= 0.97) {
+        pinchLockedStepDir = 0;
+      }
 
-      const targetRatio = clampedZoom / pinchStartZoom;
-      const visualScale = Math.max(0.45, Math.min(2.25, targetRatio));
+      const unclampedIdx = pinchStartStopIdx + pinchLockedStepDir;
+      const nextStopIdx = Math.max(0, Math.min(MUSHAF_ZOOM_STOPS.length - 1, unclampedIdx));
+      if (nextStopIdx !== pinchCurrentStopIdx) {
+        pinchCurrentStopIdx = nextStopIdx;
+        pinchTargetZoom = MUSHAF_ZOOM_STOPS[nextStopIdx];
+        triggerZoomHaptic(
+          nextStopIdx === 0 || nextStopIdx === MUSHAF_ZOOM_STOPS.length - 1 ? 'bound' : 'step'
+        );
+      }
 
-      if (unclampedZoom < MUSHAF_ZOOM_MIN || unclampedZoom > MUSHAF_ZOOM_MAX) {
+      if (unclampedIdx < 0 || unclampedIdx >= MUSHAF_ZOOM_STOPS.length) {
         if (!pinchHitBound) {
           pinchHitBound = true;
-          if (navigator.vibrate) { try { navigator.vibrate(6); } catch {} }
+          triggerZoomHaptic('bound');
         }
       } else {
         pinchHitBound = false;
       }
+
+      const visualScale = Math.max(0.45, Math.min(2.25, pinchTargetZoom / pinchStartZoom));
       pinchVisualScale = visualScale;
 
       if (!pinchRafId && pinchTargetInner) {

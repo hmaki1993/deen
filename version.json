@@ -1,16 +1,18 @@
 {
-  "versionCode": 6,
-  "versionName": "1.4",
+  "versionCode": 8,
+  "versionName": "1.5.1",
   "mandatory": false,
-  "downloadUrl": "https://github.com/hmaki1993/deen/releases/download/v1.4/Deen-v1.4.apk",
+  "downloadUrl": "https://github.com/hmaki1993/deen/releases/download/v1.5.1/Deen-v1.5.1.apk",
   "notesAr": [
-    "إصلاح التسبيح بأزرار الصوت عند إغلاق الشاشة حتى مع وجود تطبيقات أخرى تعمل في الخلفية",
-    "منع النظام من تجميد خدمة التسبيح بعد قفل الشاشة لضمان عدّ فوري ودقيق دائماً",
-    "تحسين استقرار الجلسة الصوتية ومنع تداخلها مع مشغلات الصوت الأخرى"
+    "تقليل حجم التطبيق لأكثر من النصف (15 ميجا بدلاً من 32 ميجا) مع تشغيل أسرع وأداء أخف على كل الأجهزة",
+    "تكبير وتصغير المصحف بخطوة واحدة ثابتة لكل لمسة (100% → 130% → 160% → 190% → 220%) مع اهتزاز خفيف، وإصلاح بقاء شارة النسبة على الشاشة",
+    "إصلاح اهتزاز التسبيح عند الوصول إلى 100 تسبيحة حتى في الخلفية أو مع إغلاق الشاشة",
+    "توافق كامل مع كل مقاسات الموبايلات والتابلت مع دعم الدوران على التابلت"
   ],
   "notesEn": [
-    "Fixed screen-off volume-button Tasbeeh reliability even with other background apps active",
-    "Prevented Android/OEM freezer from pausing Tasbeeh service while screen is locked",
-    "Improved MediaSession priority and silent keep-alive stability"
+    "Cut APK size by more than 50% (15 MB down from 32 MB) with faster cold start and lower memory usage",
+    "Stepped 1-step-per-pinch Mushaf zoom (100% -> 130% -> 160% -> 190% -> 220%) with crisp haptic feedback and fixed stuck zoom pill",
+    "Fixed Tasbeeh 100-milestone vibration across Android 13–16 including background and screen-off",
+    "Full responsive layout across all phone and tablet sizes with tablet rotation support"
   ]
 }

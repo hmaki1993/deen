@@ -13,8 +13,10 @@ import android.media.MediaPlayer;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -578,13 +580,30 @@ public final class PrayerPreReminderOverlay {
 
     private static void triggerGentleHaptic(Context ctx) {
         try {
-            Vibrator v = (Vibrator) ctx.getSystemService(Context.VIBRATOR_SERVICE);
+            Vibrator v = null;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                VibratorManager vm = (VibratorManager) ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                if (vm != null) v = vm.getDefaultVibrator();
+            } else {
+                v = (Vibrator) ctx.getSystemService(Context.VIBRATOR_SERVICE);
+            }
             if (v == null || !v.hasVibrator()) return;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                v.vibrate(VibrationEffect.createWaveform(new long[] { 0, 28, 65, 22 }, -1));
+            long[] pattern = new long[] { 0L, 35L, 70L, 30L };
+            int[] amps = new int[] { 0, 220, 0, 220 };
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                VibrationAttributes vibAttrs = new VibrationAttributes.Builder()
+                    .setUsage(VibrationAttributes.USAGE_ALARM)
+                    .build();
+                v.vibrate(VibrationEffect.createWaveform(pattern, amps, -1), vibAttrs);
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                AudioAttributes attrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build();
+                v.vibrate(VibrationEffect.createWaveform(pattern, amps, -1), attrs);
             } else {
                 //noinspection deprecation
-                v.vibrate(new long[] { 0, 28, 65, 22 }, -1);
+                v.vibrate(pattern, -1);
             }
         } catch (Exception ignored) {
         }

@@ -22,18 +22,23 @@ import { initStoryAudioBar } from './components/story-audio-bar.js';
 import { initStoriesOfflineState, storyAudioPlayer } from './api/stories.js';
 import { audioPlayer } from './api/audio.js';
 
-// Pages
+// Pages (Root keep-alive tabs eager; heavy subpages lazy-loaded for fast cold boot & low RAM)
 import { render as renderHome, activate as activateHome, deactivate as deactivateHome, cleanup as cleanupHome } from './pages/home.js';
 import { render as renderQuranList, activate as activateQuranList, deactivate as deactivateQuranList, cleanup as cleanupQuranList } from './pages/quran-list.js';
-import { render as renderQuranReader, cleanup as cleanupQuranReader } from './pages/quran-reader.js';
-import { render as renderMushafReader, cleanup as cleanupMushafReader } from './pages/mushaf-reader.js';
 import { render as renderAzkarList, activate as activateAzkarList } from './pages/azkar-list.js';
-import { render as renderAzkarView } from './pages/azkar-view.js';
 import { render as renderTasbeeh, activate as activateTasbeeh, deactivate as deactivateTasbeeh, cleanup as cleanupTasbeeh } from './pages/tasbeeh.js';
 import { render as renderPrayer, activate as activatePrayer, deactivate as deactivatePrayer, cleanup as cleanupPrayer } from './pages/prayer.js';
 import { render as renderQibla, activate as activateQibla, deactivate as deactivateQibla, cleanup as cleanupQibla } from './pages/qibla.js';
 import { render as renderStoriesList, activate as activateStoriesList } from './pages/stories-list.js';
-import { render as renderStoryView, cleanup as cleanupStoryView } from './pages/story-view.js';
+
+let _mushafModPromise = null;
+const loadMushafReader = () => (_mushafModPromise ??= import('./pages/mushaf-reader.js'));
+let _quranReaderModPromise = null;
+const loadQuranReader = () => (_quranReaderModPromise ??= import('./pages/quran-reader.js'));
+let _azkarViewModPromise = null;
+const loadAzkarView = () => (_azkarViewModPromise ??= import('./pages/azkar-view.js'));
+let _storyViewModPromise = null;
+const loadStoryView = () => (_storyViewModPromise ??= import('./pages/story-view.js'));
 
 function parseSurahId(raw) {
   const num = parseInt(raw, 10);
@@ -203,23 +208,40 @@ function initApp() {
   });
 
   route('/quran/:id', (container, params) => {
-    renderMushafReader(container, parseSurahId(params.id));
-    setCleanup(cleanupMushafReader);
+    const expectedHash = window.location.hash;
+    loadQuranReader; // ensure bundler keeps reference
+    loadMushafReader().then((mod) => {
+      if ((window.location.hash || '#/') !== expectedHash) return;
+      mod.render(container, parseSurahId(params.id));
+      setCleanup(mod.cleanup);
+    });
   });
 
   route('/quran/:id/read', (container, params) => {
-    renderQuranReader(container, parseSurahId(params.id));
-    setCleanup(cleanupQuranReader);
+    const expectedHash = window.location.hash;
+    loadQuranReader().then((mod) => {
+      if ((window.location.hash || '#/') !== expectedHash) return;
+      mod.render(container, parseSurahId(params.id));
+      setCleanup(mod.cleanup);
+    });
   });
 
   route('/quran/:id/memorize', (container, params) => {
-    renderQuranReader(container, parseSurahId(params.id), null, true);
-    setCleanup(cleanupQuranReader);
+    const expectedHash = window.location.hash;
+    loadQuranReader().then((mod) => {
+      if ((window.location.hash || '#/') !== expectedHash) return;
+      mod.render(container, parseSurahId(params.id), null, true);
+      setCleanup(mod.cleanup);
+    });
   });
 
   route('/quran/:id/:ayah', (container, params) => {
-    renderMushafReader(container, parseSurahId(params.id), parseAyahId(params.ayah));
-    setCleanup(cleanupMushafReader);
+    const expectedHash = window.location.hash;
+    loadMushafReader().then((mod) => {
+      if ((window.location.hash || '#/') !== expectedHash) return;
+      mod.render(container, parseSurahId(params.id), parseAyahId(params.ayah));
+      setCleanup(mod.cleanup);
+    });
   });
 
   route('/azkar', {
@@ -229,7 +251,11 @@ function initApp() {
   });
 
   route('/azkar/:category', (container, params) => {
-    renderAzkarView(container, params.category);
+    const expectedHash = window.location.hash;
+    loadAzkarView().then((mod) => {
+      if ((window.location.hash || '#/') !== expectedHash) return;
+      mod.render(container, params.category);
+    });
   });
 
   route('/stories', {
@@ -239,8 +265,12 @@ function initApp() {
   });
 
   route('/stories/:id', (container, params) => {
-    renderStoryView(container, params.id);
-    setCleanup(cleanupStoryView);
+    const expectedHash = window.location.hash;
+    loadStoryView().then((mod) => {
+      if ((window.location.hash || '#/') !== expectedHash) return;
+      mod.render(container, params.id);
+      setCleanup(mod.cleanup);
+    });
   });
 
   route('/tasbeeh', {
@@ -397,6 +427,9 @@ function initApp() {
         // Ignore warmup failures
       }
     }, 10);
+    setTimeout(() => {
+      loadMushafReader().catch(() => {});
+    }, 900);
   });
 
   // On first launch, prompt for required permissions upfront, then sync location & 7-day Adhan alarms

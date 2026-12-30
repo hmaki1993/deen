@@ -142,7 +142,7 @@ export function prewarmTabs(paths) {
       }
     }, delay);
     prewarmTimers.push(id);
-    delay += 55;
+    delay += 110;
   }
 }
 

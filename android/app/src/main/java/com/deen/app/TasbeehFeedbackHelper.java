@@ -14,6 +14,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
@@ -71,13 +72,19 @@ public final class TasbeehFeedbackHelper {
             }
             if (vibrator == null || !vibrator.hasVibrator()) return;
 
-            long[] pattern = new long[] { 0L, 140L, 80L, 220L };
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            long[] pattern = new long[] { 0L, 160L, 90L, 240L };
+            int[] amps = new int[] { 0, 255, 0, 255 };
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                VibrationAttributes vibAttrs = new VibrationAttributes.Builder()
+                    .setUsage(VibrationAttributes.USAGE_ALARM)
+                    .build();
+                vibrator.vibrate(VibrationEffect.createWaveform(pattern, amps, -1), vibAttrs);
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 AudioAttributes attrs = new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    .setUsage(AudioAttributes.USAGE_ALARM)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build();
-                vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1), attrs);
+                vibrator.vibrate(VibrationEffect.createWaveform(pattern, amps, -1), attrs);
             } else {
                 vibrator.vibrate(pattern, -1);
             }

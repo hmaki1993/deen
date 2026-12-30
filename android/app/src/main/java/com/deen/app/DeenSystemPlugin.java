@@ -11,6 +11,10 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.VibrationAttributes;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -96,6 +100,51 @@ public class DeenSystemPlugin extends Plugin {
         }
         JSObject ret = new JSObject();
         ret.put("success", true);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void hapticTick(PluginCall call) {
+        String style = call.getString("style", "step");
+        Context ctx = getContext();
+        if (ctx != null) {
+            try {
+                Vibrator v = null;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    VibratorManager vm = (VibratorManager) ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                    if (vm != null) v = vm.getDefaultVibrator();
+                } else {
+                    v = (Vibrator) ctx.getSystemService(Context.VIBRATOR_SERVICE);
+                }
+                if (v != null && v.hasVibrator()) {
+                    boolean isBound = "bound".equals(style);
+                    VibrationEffect effect = null;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        effect = VibrationEffect.createPredefined(
+                            isBound ? VibrationEffect.EFFECT_HEAVY_CLICK : VibrationEffect.EFFECT_CLICK
+                        );
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        effect = VibrationEffect.createOneShot(isBound ? 18L : 12L, isBound ? 220 : 170);
+                    }
+                    if (effect != null) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            VibrationAttributes attrs = new VibrationAttributes.Builder()
+                                .setUsage(VibrationAttributes.USAGE_TOUCH)
+                                .build();
+                            v.vibrate(effect, attrs);
+                        } else {
+                            v.vibrate(effect);
+                        }
+                    } else {
+                        //noinspection deprecation
+                        v.vibrate(isBound ? 18L : 12L);
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("ok", true);
         call.resolve(ret);
     }
 

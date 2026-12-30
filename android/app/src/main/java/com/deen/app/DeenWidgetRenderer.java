@@ -17,6 +17,7 @@ import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.ReplacementSpan;
+import androidx.core.content.res.ResourcesCompat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -48,11 +49,13 @@ public final class DeenWidgetRenderer {
     public static synchronized Typeface getAmiriQuran(Context ctx) {
         if (amiriQuranTypeface == null) {
             try {
-                amiriQuranTypeface = Typeface.createFromAsset(
-                    ctx.getApplicationContext().getAssets(),
-                    "fonts/AmiriQuran-Regular.ttf"
+                amiriQuranTypeface = ResourcesCompat.getFont(
+                    ctx.getApplicationContext(),
+                    R.font.amiri_quran
                 );
-            } catch (Exception e) {
+            } catch (Exception ignored) {
+            }
+            if (amiriQuranTypeface == null) {
                 amiriQuranTypeface = Typeface.SERIF;
             }
         }
@@ -62,11 +65,13 @@ public final class DeenWidgetRenderer {
     public static synchronized Typeface getAmiriBold(Context ctx) {
         if (amiriBoldTypeface == null) {
             try {
-                amiriBoldTypeface = Typeface.createFromAsset(
-                    ctx.getApplicationContext().getAssets(),
-                    "fonts/Amiri-Bold.ttf"
+                amiriBoldTypeface = ResourcesCompat.getFont(
+                    ctx.getApplicationContext(),
+                    R.font.amiri_bold
                 );
-            } catch (Exception e) {
+            } catch (Exception ignored) {
+            }
+            if (amiriBoldTypeface == null) {
                 amiriBoldTypeface = Typeface.create(Typeface.SERIF, Typeface.BOLD);
             }
         }
