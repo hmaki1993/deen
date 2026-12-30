@@ -248,6 +248,28 @@
       letter-spacing: 0.01em;
     }
 
+    .hero__protect-hint {
+      margin-top: 14px;
+      max-width: 35ch;
+      font-size: 0.78rem;
+      font-weight: 500;
+      line-height: 1.65;
+      color: var(--text-secondary);
+    }
+
+    .hero__protect-hint svg {
+      display: inline-block;
+      vertical-align: -2px;
+      margin-inline-end: 5px;
+      color: var(--accent-hi);
+      flex-shrink: 0;
+    }
+
+    .hero__protect-hint strong {
+      color: var(--accent-hi);
+      font-weight: 700;
+    }
+
     /* Frameless Inline Notice */
     .inline-note {
       margin-top: 18px;
@@ -496,6 +518,7 @@
         <span id="cta-label">تحميل للأندرويد</span>
       </a>
       <p class="hero__meta" id="hero-meta">الإصدار 1.5.1 · 15 MB · مجاني بالكامل</p>
+      <p class="hero__protect-hint" id="protect-hint"></p>
       <p id="ig-notice" class="inline-note"></p>
       <p id="ios-notice" class="inline-note"></p>
     </section>
@@ -634,6 +657,8 @@
       tickClock();
       setInterval(tickClock, 1000);
 
+      const SHIELD_ICO = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>';
+
       const ICONS = {
         quran: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>',
         adhan: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
@@ -650,6 +675,7 @@
           sub: 'القرآن الكريم، الأذان في معاده، التسبيح بأزرار الصوت، وقصص الأنبياء — في مكان واحد بدون إعلانات.',
           cta: 'تحميل للأندرويد',
           meta: (v) => `الإصدار ${v} · 15 MB · أندرويد مجاناً`,
+          protectHint: 'التطبيق آمن 100% — لو ظهرت رسالة <strong>Play للحماية</strong>، اضغط <strong>مزيد من التفاصيل</strong> ثم <strong>التثبيت على أي حال</strong> (أو <strong>فحص التطبيق</strong>).',
           igNotice: 'لو فتحت الرابط من إنستجرام وما بدأش التحميل، اضغط (⋯) بالأعلى واختر فتح في Chrome.',
           iosNotice: 'النسخة الحالية متاحة للأندرويد (APK) فقط لدعم الأذان في الخلفية والتسبيح بأزرار الصوت.',
           metrics: [
@@ -670,7 +696,7 @@
           steps: [
             'اضغط <strong>تحميل للأندرويد</strong> وانتظر اكتمال تنزيل ملف التثبيت.',
             'افتح الملف واضغط <strong>السماح بالتثبيت من هذا المصدر</strong> إذا طُلب منك.',
-            'لو ظهرت شاشة <strong>Play Protect</strong> الخضراء، اضغط <strong>Scan app</strong> وثبّت فوراً.'
+            'لو ظهرت رسالة <strong>Play للحماية</strong>، اضغط <strong>مزيد من التفاصيل</strong> ثم <strong>التثبيت على أي حال</strong> (أو <strong>فحص التطبيق / Scan app</strong>).'
           ],
           footer: 'دِينٌ — صدقة جارية مجانية'
         },
@@ -681,6 +707,7 @@
           sub: 'Holy Quran, exact background Adhan, volume-key Tasbeeh, and Prophets’ Stories — all in one ad-free place.',
           cta: 'Download for Android',
           meta: (v) => `Version ${v} · 15 MB · Free Forever`,
+          protectHint: '100% safe — if <strong>Play Protect</strong> appears, tap <strong>More details</strong> then <strong>Install anyway</strong> (or <strong>Scan app</strong>).',
           igNotice: 'Opened inside Instagram? If download does not start, tap (⋯) and open in Chrome.',
           iosNotice: 'Currently available for Android (APK) only to support background Adhan & volume-key Tasbeeh.',
           metrics: [
@@ -701,7 +728,7 @@
           steps: [
             'Tap <strong>Download for Android</strong> and wait for the APK download to finish.',
             'Open the file and tap <strong>Allow from this source</strong> if prompted.',
-            'If <strong>Play Protect</strong> asks, tap <strong>Scan app</strong> and install safely.'
+            'If <strong>Play Protect</strong> appears, tap <strong>More details</strong> → <strong>Install anyway</strong> (or <strong>Scan app</strong>).'
           ],
           footer: 'Deen — Free & Ad-Free'
         }
@@ -730,6 +757,7 @@
         const verName = remoteManifest?.versionName || DEFAULT_VER;
         const dlUrl = remoteManifest?.downloadUrl || DEFAULT_URL;
         document.getElementById('hero-meta').textContent = c.meta(verName);
+        document.getElementById('protect-hint').innerHTML = SHIELD_ICO + c.protectHint;
         document.getElementById('download-cta').setAttribute('href', dlUrl);
         document.getElementById('nav-cta').setAttribute('href', dlUrl);
 
