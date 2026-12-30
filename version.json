@@ -1,16 +1,16 @@
 {
-  "versionCode": 8,
-  "versionName": "1.5.1",
+  "versionCode": 6,
+  "versionName": "1.4",
   "mandatory": false,
-  "downloadUrl": "https://github.com/hmaki1993/deen/releases/download/v1.5.1/Deen-v1.5.1.apk",
+  "downloadUrl": "https://github.com/hmaki1993/deen/releases/download/v1.4/Deen-v1.4.apk",
   "notesAr": [
-    "دعم كامل ومتجاوب لجميع مقاسات الهواتف الصغيرة والكبيرة والتابلت (بالطول وبالعرض)",
-    "تحسين مقاسات المصحف والساعة والقبلة والتسبيح تلقائياً حسب حجم الشاشة",
-    "توسيط شريط التنقل والنوافذ المنبثقة بشكل أنيق على شاشات التابلت"
+    "إصلاح التسبيح بأزرار الصوت عند إغلاق الشاشة حتى مع وجود تطبيقات أخرى تعمل في الخلفية",
+    "منع النظام من تجميد خدمة التسبيح بعد قفل الشاشة لضمان عدّ فوري ودقيق دائماً",
+    "تحسين استقرار الجلسة الصوتية ومنع تداخلها مع مشغلات الصوت الأخرى"
   ],
   "notesEn": [
-    "Full responsive support for all phone sizes and tablets (portrait & landscape)",
-    "Automatic Mushaf, clock, Qibla compass, and Tasbeeh scaling for every screen",
-    "Centered tablet navigation dock and adaptive native popups"
+    "Fixed screen-off volume-button Tasbeeh reliability even with other background apps active",
+    "Prevented Android/OEM freezer from pausing Tasbeeh service while screen is locked",
+    "Improved MediaSession priority and silent keep-alive stability"
   ]
 }
