@@ -50,8 +50,7 @@ public class TasbeehService extends Service {
     public static final String ACTION_START = "com.deen.app.TASBEEH_START";
     public static final String ACTION_STOP = "com.deen.app.TASBEEH_STOP";
     public static final String ACTION_REFRESH_TOPOLOGY = "com.deen.app.TASBEEH_REFRESH_TOPOLOGY";
-    public static final String ACTION_QUERY_TASBEEH_STATE = "com.deen.app.ACTION_QUERY_TASBEEH_STATE";
-    private static final long SIBLING_LEASE_HEARTBEAT_MS = 45_000L;
+    private static final long[] SCREEN_OFF_PROMOTE_DELAYS_MS = { 180L, 650L, 1400L, 2800L };
     private static final String ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION";
     private static final String EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE";
     private static final String EXTRA_VOLUME_STREAM_VALUE = "android.media.EXTRA_VOLUME_STREAM_VALUE";
@@ -141,8 +140,8 @@ public class TasbeehService extends Service {
     private boolean screenReceiverRegistered = false;
     private boolean displayListenerRegistered = false;
     private boolean volumeWatchersRegistered = false;
-    private boolean queryStateReceiverRegistered = false;
     private Runnable pendingNotifUpdate = null;
+    private final java.util.List<Runnable> pendingPromoteRunnables = new java.util.ArrayList<>();
 
     private int anchorMusicVol = -1;
     private int anchorRingVol = -1;
@@ -152,21 +151,6 @@ public class TasbeehService extends Service {
     private volatile long lastProgrammaticMusicSnapMs = 0L;
     private volatile long lastMusicBroadcastHandledMs = 0L;
     private volatile long lastRemoteVolumeProviderHitMs = 0L;
-
-    private final Runnable siblingHeartbeatRunnable = new Runnable() {
-        @Override
-        public void run() {
-            if (!TasbeehStore.isActive(TasbeehService.this)) return;
-            mainHandler.postDelayed(this, SIBLING_LEASE_HEARTBEAT_MS);
-        }
-    };
-
-    private final BroadcastReceiver queryStateReceiver = new BroadcastReceiver() {
-        @Override
-        public void onReceive(Context context, Intent intent) {
-            // Query state receiver retained as no-op
-        }
-    };
 
     private final Runnable deferredStopRunnable = () -> {
         if (stopRequestedFlag || !TasbeehStore.isActive(TasbeehService.this)) {
@@ -238,10 +222,15 @@ public class TasbeehService extends Service {
             boolean nowInteractive = queryScreenInteractive();
             if (nowInteractive != screenInteractiveState) {
                 screenInteractiveState = nowInteractive;
-                if (nowInteractive) {
+                if (!nowInteractive) {
+                    renewWakeLock();
+                    audioExecutor.execute(TasbeehService.this::syncVolumeCaptureMode);
+                    scheduleScreenOffSessionPromotions();
+                } else {
+                    cancelScreenOffPromotions();
                     TasbeehOverlayManager.getInstance().showOrUpdate(TasbeehService.this, false);
+                    audioExecutor.execute(TasbeehService.this::syncVolumeCaptureMode);
                 }
-                audioExecutor.execute(TasbeehService.this::syncVolumeCaptureMode);
             }
         }
     };
@@ -253,9 +242,12 @@ public class TasbeehService extends Service {
             String action = intent.getAction();
             if (Intent.ACTION_SCREEN_OFF.equals(action)) {
                 screenInteractiveState = false;
+                renewWakeLock();
                 audioExecutor.execute(TasbeehService.this::syncVolumeCaptureMode);
+                scheduleScreenOffSessionPromotions();
             } else if (Intent.ACTION_SCREEN_ON.equals(action) || Intent.ACTION_USER_PRESENT.equals(action)) {
                 screenInteractiveState = true;
+                cancelScreenOffPromotions();
                 TasbeehOverlayManager.getInstance().showOrUpdate(TasbeehService.this, false);
                 TasbeehController.flushWidgetUpdateNow(TasbeehService.this);
                 audioExecutor.execute(TasbeehService.this::syncVolumeCaptureMode);
@@ -359,28 +351,8 @@ public class TasbeehService extends Service {
         acquireOrRenewWakeLock();
         registerScreenReceiver();
         registerVolumeWatchers();
-        registerQueryStateReceiver();
         TasbeehStore.addListener(storeListener);
         TasbeehStore.addTickListener(tickListener);
-    }
-
-    private void registerQueryStateReceiver() {
-        if (queryStateReceiverRegistered) return;
-        try {
-            IntentFilter qFilter = new IntentFilter(ACTION_QUERY_TASBEEH_STATE);
-            ContextCompat.registerReceiver(this, queryStateReceiver, qFilter, ContextCompat.RECEIVER_EXPORTED);
-            queryStateReceiverRegistered = true;
-        } catch (Exception ignored) {
-        }
-    }
-
-    private void unregisterQueryStateReceiver() {
-        if (!queryStateReceiverRegistered) return;
-        try {
-            unregisterReceiver(queryStateReceiver);
-        } catch (Exception ignored) {
-        }
-        queryStateReceiverRegistered = false;
     }
 
     @Override
@@ -407,8 +379,6 @@ public class TasbeehService extends Service {
         screenInteractiveState = queryScreenInteractive();
         acquireOrRenewWakeLock();
         TasbeehOverlayManager.getInstance().showOrUpdate(this, false);
-        mainHandler.removeCallbacks(siblingHeartbeatRunnable);
-        mainHandler.postDelayed(siblingHeartbeatRunnable, SIBLING_LEASE_HEARTBEAT_MS);
         audioExecutor.execute(() -> {
             ensureVolumeAnchorSnapshot();
             syncVolumeCaptureMode();
@@ -614,6 +584,73 @@ public class TasbeehService extends Service {
         }
     }
 
+    private void cancelScreenOffPromotions() {
+        synchronized (pendingPromoteRunnables) {
+            for (Runnable r : pendingPromoteRunnables) {
+                mainHandler.removeCallbacks(r);
+            }
+            pendingPromoteRunnables.clear();
+        }
+    }
+
+    private void scheduleScreenOffSessionPromotions() {
+        cancelScreenOffPromotions();
+        if (!audioExecutor.isShutdown()) {
+            try {
+                audioExecutor.execute(this::promoteMediaSessionToTop);
+            } catch (Exception ignored) {
+            }
+        }
+        synchronized (pendingPromoteRunnables) {
+            for (long delayMs : SCREEN_OFF_PROMOTE_DELAYS_MS) {
+                Runnable task = () -> {
+                    if (!TasbeehStore.isActive(this) || screenInteractiveState) return;
+                    if (!audioExecutor.isShutdown()) {
+                        try {
+                            audioExecutor.execute(this::promoteMediaSessionToTop);
+                        } catch (Exception ignored) {
+                        }
+                    }
+                };
+                pendingPromoteRunnables.add(task);
+                mainHandler.postDelayed(task, delayMs);
+            }
+        }
+    }
+
+    private synchronized void promoteMediaSessionToTop() {
+        if (!TasbeehStore.isActive(this)) return;
+        if (screenInteractiveState && MainActivity.isForegroundCaptureReady()) return;
+        if (!mediaCaptureActive || mediaSession == null) {
+            activateMediaSessionCapture();
+            return;
+        }
+        ensureSilentDeepBufferKeepAlivePlaying();
+        renewWakeLock();
+        try {
+            long now = SystemClock.elapsedRealtime();
+            long actions = PlaybackState.ACTION_PLAY
+                | PlaybackState.ACTION_PAUSE
+                | PlaybackState.ACTION_PLAY_PAUSE;
+            mediaSession.setPlaybackState(
+                new PlaybackState.Builder()
+                    .setActions(actions)
+                    .setState(PlaybackState.STATE_PAUSED, 0L, 0.0f, now)
+                    .build()
+            );
+            mediaSession.setPlaybackState(
+                new PlaybackState.Builder()
+                    .setActions(actions)
+                    .setState(PlaybackState.STATE_PLAYING, 0L, 1.0f, now + 1L)
+                    .build()
+            );
+            mediaSession.setActive(true);
+            android.util.Log.w("DeenTasbeeh", "Promoted DeenTasbeehVolumeSession to top of MediaSessionStack");
+        } catch (Exception e) {
+            android.util.Log.w("DeenTasbeeh", "promoteMediaSessionToTop failed: " + e.getMessage());
+        }
+    }
+
     private void syncVolumeCaptureMode() {
         if (!TasbeehStore.isActive(this)) {
             deactivateMediaSessionCapture();
@@ -622,11 +659,17 @@ public class TasbeehService extends Service {
         boolean directKeyInterceptReady = screenInteractiveState
             && MainActivity.isForegroundCaptureReady();
 
-        // When Screen is ON and either AccessibilityService OR MainActivity is active, hardware keys are
-        // intercepted directly at InputDispatcher/Window level (0ms latency, 0% system volume bar!).
-        // When Screen is OFF (or outside app without Accessibility), activate VolumeProvider + sub-audible AudioTrack.
+        // When Screen is ON and MainActivity is active, hardware keys are
+        // intercepted directly at Window level (0ms latency, 0% system volume bar!).
+        // When Screen is OFF (or outside app), activate VolumeProvider + sub-audible AudioTrack.
         if (!directKeyInterceptReady) {
-            activateMediaSessionCapture();
+            if (!mediaCaptureActive) {
+                activateMediaSessionCapture();
+            } else if (!screenInteractiveState) {
+                promoteMediaSessionToTop();
+            } else {
+                ensureSilentDeepBufferKeepAlivePlaying();
+            }
         } else {
             deactivateMediaSessionCapture();
         }
@@ -680,8 +723,8 @@ public class TasbeehService extends Service {
             VolumeProvider vp = new VolumeProvider(VolumeProvider.VOLUME_CONTROL_RELATIVE, 100, 50) {
                 @Override
                 public void onAdjustVolume(int direction) {
-                    setCurrentVolume(50);
                     if (direction == 0 || !TasbeehStore.isActive(TasbeehService.this)) return;
+                    setCurrentVolume(50);
                     lastRemoteVolumeProviderHitMs = SystemClock.elapsedRealtime();
                     int kc = direction > 0 ? KeyEvent.KEYCODE_VOLUME_UP : KeyEvent.KEYCODE_VOLUME_DOWN;
                     TasbeehController.handleHardwareCount(
@@ -702,6 +745,7 @@ public class TasbeehService extends Service {
     }
 
     private synchronized void deactivateMediaSessionCapture() {
+        cancelScreenOffPromotions();
         mediaCaptureActive = false;
         pendingProgrammaticMusicSnap = false;
 
@@ -730,19 +774,25 @@ public class TasbeehService extends Service {
         }
     }
 
-    private void startSilentDeepBufferKeepAlive() {
-        if (keepAliveTrack != null) return;
-        if (audioManager != null && audioManager.isMusicActive()) {
-            // Respect user's real media playback (Spotify/Quran/YouTube) — don't stack another track
+    private synchronized void ensureSilentDeepBufferKeepAlivePlaying() {
+        if (keepAliveTrack != null
+            && keepAliveTrack.getState() == AudioTrack.STATE_INITIALIZED
+            && keepAliveTrack.getPlayState() == AudioTrack.PLAYSTATE_PLAYING) {
             return;
         }
+        stopSilentDeepBufferKeepAlive();
+        startSilentDeepBufferKeepAlive();
+    }
+
+    private void startSilentDeepBufferKeepAlive() {
+        if (keepAliveTrack != null) return;
         try {
             final int sampleRate = 48000;
             final int numFrames = sampleRate / 2; // 0.5s zeroed stereo PCM16 static buffer -> 0% CPU deep_buffer
             final int byteCount = numFrames * 4;
             AudioAttributes attrs = new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                 .build();
             AudioFormat format = new AudioFormat.Builder()
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -761,11 +811,13 @@ public class TasbeehService extends Service {
             byte[] silence = new byte[byteCount];
             track.write(silence, 0, silence.length);
             track.setLoopPoints(0, numFrames, -1);
-            track.setVolume(0f);
+            track.setVolume(0.01f);
             track.play();
             keepAliveTrack = track;
             keepAliveRunning.set(true);
-        } catch (Exception ignored) {
+            android.util.Log.w("DeenTasbeeh", "Started silent deep_buffer AudioTrack keep-alive");
+        } catch (Exception e) {
+            android.util.Log.w("DeenTasbeeh", "Failed to start silent AudioTrack keep-alive: " + e.getMessage());
             stopSilentDeepBufferKeepAlive();
         }
     }
@@ -988,7 +1040,7 @@ public class TasbeehService extends Service {
         if (activeInstance == this) {
             activeInstance = null;
         }
-        mainHandler.removeCallbacks(siblingHeartbeatRunnable);
+        cancelScreenOffPromotions();
         if (pendingNotifUpdate != null) {
             mainHandler.removeCallbacks(pendingNotifUpdate);
             pendingNotifUpdate = null;
@@ -998,7 +1050,6 @@ public class TasbeehService extends Service {
         restoreOriginalVolumes();
         unregisterVolumeWatchers();
         unregisterScreenReceiver();
-        unregisterQueryStateReceiver();
         releaseWakeLock();
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -1019,12 +1070,12 @@ public class TasbeehService extends Service {
     @Override
     public void onDestroy() {
         cancelPendingStop();
+        cancelScreenOffPromotions();
         if (activeInstance == this) {
             activeInstance = null;
         }
         foregroundEstablishedElapsedMs = 0L;
         pendingStartDispatchedElapsedMs = 0L;
-        mainHandler.removeCallbacks(siblingHeartbeatRunnable);
         if (pendingNotifUpdate != null) {
             mainHandler.removeCallbacks(pendingNotifUpdate);
             pendingNotifUpdate = null;
@@ -1036,7 +1087,6 @@ public class TasbeehService extends Service {
         restoreOriginalVolumes();
         unregisterVolumeWatchers();
         unregisterScreenReceiver();
-        unregisterQueryStateReceiver();
         releaseWakeLock();
         try {
             audioExecutor.shutdownNow();

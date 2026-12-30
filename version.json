@@ -1,16 +1,16 @@
 {
-  "versionCode": 5,
-  "versionName": "1.3",
+  "versionCode": 6,
+  "versionName": "1.4",
   "mandatory": false,
-  "downloadUrl": "https://github.com/hmaki1993/deen/releases/download/v1.3/Deen-v1.3.apk",
+  "downloadUrl": "https://github.com/hmaki1993/deen/releases/download/v1.4/Deen-v1.4.apk",
   "notesAr": [
-    "توجيه تلقائي لإعدادات الـ GPS إذا كان مقفولاً عند أول تشغيل",
-    "إصلاح دقة تحديد المدينة تلقائياً فور تفعيل الـ GPS بدون أخطاء",
-    "تحديث مباشر من داخل التطبيق وثيم سماوي فلكي الافتراضي"
+    "إصلاح التسبيح بأزرار الصوت عند إغلاق الشاشة حتى مع وجود تطبيقات أخرى تعمل في الخلفية",
+    "منع النظام من تجميد خدمة التسبيح بعد قفل الشاشة لضمان عدّ فوري ودقيق دائماً",
+    "تحسين استقرار الجلسة الصوتية ومنع تداخلها مع مشغلات الصوت الأخرى"
   ],
   "notesEn": [
-    "Automatic redirect to Android GPS settings if Location is turned off",
-    "Fixed instant GPS city detection on first launch without IP misrouting",
-    "In-app direct updates & Celestial Night dark theme by default"
+    "Fixed screen-off volume-button Tasbeeh reliability even with other background apps active",
+    "Prevented Android/OEM freezer from pausing Tasbeeh service while screen is locked",
+    "Improved MediaSession priority and silent keep-alive stability"
   ]
 }
