@@ -402,8 +402,8 @@ function initApp() {
   // On first launch, prompt for required permissions upfront, then sync location & 7-day Adhan alarms
   window.__deenCheckUpdate = () => checkForAppUpdate({ force: true });
   setTimeout(() => {
-    maybeRunFirstLaunchPermissionsFlow(() => {
-      initStartupLocationAndAdhanSync();
+    maybeRunFirstLaunchPermissionsFlow((forceLocation) => {
+      initStartupLocationAndAdhanSync(Boolean(forceLocation));
       setTimeout(() => {
         checkForAppUpdate().catch(() => {});
       }, 1200);

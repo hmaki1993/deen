@@ -12,23 +12,24 @@ import {
   requestNotificationsPermission,
   requestOverlayPermission,
   requestIgnoreBatteryOptimization,
+  openLocationSettings,
 } from '../api/prayer.js';
 
 const ONBOARDING_PERMS_KEY = 'deen_onboarding_perms_v1';
 
 export async function maybeRunFirstLaunchPermissionsFlow(onFinished) {
-  const finish = () => {
-    if (typeof onFinished === 'function') onFinished();
+  const finish = (forceLocation = false) => {
+    if (typeof onFinished === 'function') onFinished(forceLocation);
   };
 
   if (!Capacitor.isNativePlatform()) {
-    finish();
+    finish(false);
     return;
   }
 
   try {
     if (localStorage.getItem(ONBOARDING_PERMS_KEY) === 'done') {
-      finish();
+      finish(false);
       return;
     }
   } catch {
@@ -36,14 +37,16 @@ export async function maybeRunFirstLaunchPermissionsFlow(onFinished) {
   }
 
   let status = await checkAlarmReliability();
-  if (status.notifications && status.location && status.canDrawOverlays && status.batteryIgnored) {
+  const isLocationReady = (st) => Boolean(st?.location && st?.locationEnabled !== false);
+  if (status.notifications && isLocationReady(status) && status.canDrawOverlays && status.batteryIgnored) {
     try {
       localStorage.setItem(ONBOARDING_PERMS_KEY, 'done');
     } catch {}
-    finish();
+    finish(false);
     return;
   }
 
+  window.__deenOnboardingActive = true;
   const isAr = getLang() === 'ar';
   document.getElementById('onboarding-perms-backdrop')?.remove();
 
@@ -115,12 +118,23 @@ export async function maybeRunFirstLaunchPermissionsFlow(onFinished) {
   };
 
   const syncUI = () => {
+    const locReady = isLocationReady(status);
     setBadge('notifications', status.notifications);
-    setBadge('location', status.location);
+    const locBadge = backdrop.querySelector('[data-perm-badge="location"]');
+    if (locBadge) {
+      locBadge.classList.toggle('is-granted', locReady);
+      if (!status.location) {
+        locBadge.textContent = isAr ? 'تفعيل الإذن' : 'Allow';
+      } else if (status.locationEnabled === false) {
+        locBadge.textContent = isAr ? 'تشغيل الـ GPS' : 'Turn On GPS';
+      } else {
+        locBadge.textContent = isAr ? '✓ مفعّل' : '✓ Enabled';
+      }
+    }
     setBadge('overlay', status.canDrawOverlays);
     setBadge('battery', status.batteryIgnored);
 
-    const coreDone = status.notifications && status.location && status.batteryIgnored;
+    const coreDone = status.notifications && locReady && status.batteryIgnored;
     const cta = document.getElementById('perms-sheet-cta');
     if (cta) {
       cta.textContent = coreDone
@@ -135,6 +149,7 @@ export async function maybeRunFirstLaunchPermissionsFlow(onFinished) {
   };
 
   const closeAndFinish = () => {
+    window.__deenOnboardingActive = false;
     document.removeEventListener('visibilitychange', onVisChange);
     window.removeEventListener('deen-app-resumed', refreshStatus);
     window.removeEventListener('focus', refreshStatus);
@@ -142,7 +157,7 @@ export async function maybeRunFirstLaunchPermissionsFlow(onFinished) {
     try {
       localStorage.setItem(ONBOARDING_PERMS_KEY, 'done');
     } catch {}
-    finish();
+    finish(isLocationReady(status));
   };
 
   const onVisChange = () => {
@@ -158,7 +173,13 @@ export async function maybeRunFirstLaunchPermissionsFlow(onFinished) {
 
   const requestLocation = async () => {
     try {
-      await Geolocation.requestPermissions();
+      if (!status.location) {
+        await Geolocation.requestPermissions();
+        await refreshStatus();
+      }
+      if (status.location && status.locationEnabled === false) {
+        await openLocationSettings();
+      }
     } catch {}
   };
 
@@ -184,11 +205,14 @@ export async function maybeRunFirstLaunchPermissionsFlow(onFinished) {
       await requestNotificationsPermission();
       await refreshStatus();
     }
-    if (!status.location) {
+    if (!isLocationReady(status)) {
       await requestLocation();
       await refreshStatus();
+      if (status.location && status.locationEnabled === false) {
+        return;
+      }
     }
-    if (status.notifications && status.location && status.batteryIgnored) {
+    if (status.notifications && isLocationReady(status) && status.batteryIgnored) {
       closeAndFinish();
       return;
     }

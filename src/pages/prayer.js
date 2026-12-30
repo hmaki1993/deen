@@ -22,6 +22,7 @@ import {
   shiftHHMM,
   getSavedLocationLabel,
   checkAlarmReliability,
+  openLocationSettings,
   requestIgnoreBatteryOptimization,
   QUICK_CITIES,
 } from '../api/prayer.js';
@@ -999,6 +1000,22 @@ function openCityPickerModal() {
   document.getElementById('prayer-sheet-close')?.addEventListener('click', closeSheet);
   document.getElementById('city-picker-auto-gps')?.addEventListener('click', async () => {
     closeSheet();
+    const st = await checkAlarmReliability().catch(() => null);
+    if (st && st.location && st.locationEnabled === false) {
+      showToast(
+        isAr ? 'شغّل الموقع (GPS) ثم ارجع للتطبيق' : 'Turn on GPS then return to Deen',
+        'info',
+        2600
+      );
+      const onReturn = () => {
+        if (document.visibilityState !== 'visible') return;
+        document.removeEventListener('visibilitychange', onReturn);
+        loadAndRender(true);
+      };
+      document.addEventListener('visibilitychange', onReturn);
+      await openLocationSettings();
+      return;
+    }
     await loadAndRender(true);
   });
   document.getElementById('city-picker-search')?.addEventListener('input', (e) => {

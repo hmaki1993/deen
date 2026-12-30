@@ -219,12 +219,24 @@ export function shiftHHMM(rawTime, offsetMin = 0) {
 
 export async function checkAlarmReliability() {
   if (!Capacitor.isNativePlatform() || !Capacitor?.Plugins?.DeenSystem?.checkAlarmReliability) {
-    return { batteryIgnored: true, canScheduleExact: true, canDrawOverlays: true, notifications: true, location: true };
+    return { batteryIgnored: true, canScheduleExact: true, canDrawOverlays: true, notifications: true, location: true, locationEnabled: true };
   }
   try {
     return await Capacitor.Plugins.DeenSystem.checkAlarmReliability();
   } catch {
-    return { batteryIgnored: true, canScheduleExact: true, canDrawOverlays: true, notifications: true, location: true };
+    return { batteryIgnored: true, canScheduleExact: true, canDrawOverlays: true, notifications: true, location: true, locationEnabled: true };
+  }
+}
+
+export async function openLocationSettings() {
+  if (!Capacitor.isNativePlatform() || !Capacitor?.Plugins?.DeenSystem?.openLocationSettings) {
+    return false;
+  }
+  try {
+    const res = await Capacitor.Plugins.DeenSystem.openLocationSettings();
+    return Boolean(res?.opened);
+  } catch {
+    return false;
   }
 }
 
@@ -337,6 +349,7 @@ export function getCachedLocation() {
   const cached = load('last-location', null);
   if (
     cached &&
+    cached.source !== 'ip' &&
     typeof cached.lat === 'number' &&
     typeof cached.lng === 'number' &&
     Date.now() - cached.timestamp < LOCATION_CACHE_TTL_MS
@@ -911,28 +924,36 @@ export async function getUserLocation(forceRefresh = false) {
           throw new Error('Location permission denied');
         }
       }
+      const locStatus = await checkAlarmReliability();
+      if (locStatus && locStatus.locationEnabled === false) {
+        throw new Error('Location services disabled');
+      }
       try {
         // Fast fused network/Wi-Fi location works indoors in <1s without GPS satellite timeout
         const pos = await Geolocation.getCurrentPosition({
           enableHighAccuracy: false,
-          timeout: 4500,
-          maximumAge: forceRefresh ? 60000 : 600000,
+          timeout: 7500,
+          maximumAge: forceRefresh ? 10000 : 120000,
         });
         coords = { lat: pos.coords.latitude, lng: pos.coords.longitude, source: 'gps' };
       } catch {
-        // Fallback immediately to Android's native fused/network last-known fix (0ms, no IP misrouting!)
-        const nativeLoc = await getNativeLastLocation();
-        if (nativeLoc) {
-          coords = { lat: nativeLoc.lat, lng: nativeLoc.lng, source: 'gps' };
-          nativeCityAr = nativeLoc.cityAr || '';
-          nativeCityEn = nativeLoc.cityEn || '';
-        } else {
+        try {
           const pos = await Geolocation.getCurrentPosition({
             enableHighAccuracy: true,
-            timeout: 6000,
-            maximumAge: 300000,
+            timeout: 10000,
+            maximumAge: forceRefresh ? 10000 : 120000,
           });
           coords = { lat: pos.coords.latitude, lng: pos.coords.longitude, source: 'gps' };
+        } catch {
+          // Fallback to Android's native fused/network last-known fix if live GPS fix timed out
+          const nativeLoc = await getNativeLastLocation();
+          if (nativeLoc) {
+            coords = { lat: nativeLoc.lat, lng: nativeLoc.lng, source: 'gps' };
+            nativeCityAr = nativeLoc.cityAr || '';
+            nativeCityEn = nativeLoc.cityEn || '';
+          } else {
+            throw new Error('GPS unavailable');
+          }
         }
       }
     } else {
@@ -974,6 +995,13 @@ export async function getUserLocation(forceRefresh = false) {
     }
   }
 
+  if (coords.source === 'ip') {
+    const prevSaved = load('last-location', null);
+    if (prevSaved && prevSaved.source === 'gps' && typeof prevSaved.lat === 'number' && typeof prevSaved.lng === 'number') {
+      return prevSaved;
+    }
+  }
+
   save('last-location', {
     ...coords,
     timezone: getCurrentTimezone(),
@@ -991,14 +1019,19 @@ let startupLocationPromise = null;
  * 2. Detects travel automatically (timezone change, >30 min elapsed, or >5 km moved)
  * 3. Fetches the new country's official calculation method & updates Home, Widget, and 7-day Adhan alarms
  */
-export function initStartupLocationAndAdhanSync() {
+export function initStartupLocationAndAdhanSync(forceRefresh = false) {
+  if (forceRefresh) {
+    startupLocationPromise = null;
+  }
   if (startupLocationPromise) return startupLocationPromise;
   startupLocationPromise = (async () => {
     try {
+      const prevRaw = load('last-location', null);
       const prev = getLastKnownLocation();
-      const coords = await getUserLocation(false);
+      const shouldForce = Boolean(forceRefresh || !prev || prevRaw?.source === 'ip');
+      const coords = await getUserLocation(shouldForce);
       const movedFar = prev ? approxDistanceKm(prev.lat, prev.lng, coords.lat, coords.lng) > 5 : true;
-      const prayerData = await getPrayerTimes(coords.lat, coords.lng, null, movedFar);
+      const prayerData = await getPrayerTimes(coords.lat, coords.lng, null, movedFar || shouldForce);
       if (prayerData?.timings) {
         syncWidgetPrayerTimes(coords, prayerData.timings);
         window.dispatchEvent(

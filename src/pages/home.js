@@ -869,6 +869,10 @@ async function loadPrayerData() {
     applyCurrentNextPrayer();
   }
 
+  if (window.__deenOnboardingActive) {
+    return;
+  }
+
   try {
     let data;
     try {

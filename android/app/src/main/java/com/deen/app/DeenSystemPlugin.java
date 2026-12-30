@@ -429,6 +429,7 @@ public class DeenSystemPlugin extends Plugin {
         boolean canDrawOverlays = false;
         boolean notifications = true;
         boolean location = false;
+        boolean locationEnabled = false;
         if (context != null) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 android.os.PowerManager pm = (android.os.PowerManager) context.getSystemService(Context.POWER_SERVICE);
@@ -449,6 +450,17 @@ public class DeenSystemPlugin extends Plugin {
                 == PackageManager.PERMISSION_GRANTED
                 || ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)
                 == PackageManager.PERMISSION_GRANTED;
+            android.location.LocationManager lm =
+                (android.location.LocationManager) context.getSystemService(Context.LOCATION_SERVICE);
+            if (lm != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    locationEnabled = lm.isLocationEnabled();
+                } else {
+                    locationEnabled =
+                        lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER)
+                            || lm.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER);
+                }
+            }
             canDrawOverlays = PrayerPreReminderOverlay.canShow(context);
         }
         JSObject ret = new JSObject();
@@ -457,6 +469,7 @@ public class DeenSystemPlugin extends Plugin {
         ret.put("canDrawOverlays", canDrawOverlays);
         ret.put("notifications", notifications);
         ret.put("location", location);
+        ret.put("locationEnabled", locationEnabled);
         call.resolve(ret);
     }
 
@@ -515,6 +528,29 @@ public class DeenSystemPlugin extends Plugin {
         }
         JSObject ret = new JSObject();
         ret.put("requested", requested);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void openLocationSettings(PluginCall call) {
+        Context context = getContext();
+        Activity activity = getActivity();
+        boolean opened = false;
+        if (context != null) {
+            try {
+                Intent intent = new Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS);
+                if (activity != null) {
+                    activity.startActivity(intent);
+                } else {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    context.startActivity(intent);
+                }
+                opened = true;
+            } catch (Exception ignored) {
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("opened", opened);
         call.resolve(ret);
     }
 
