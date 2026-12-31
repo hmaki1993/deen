@@ -223,7 +223,7 @@ export function setFullQuranDownloaded(done) {
 }
 
 export function getPrayerNotificationsEnabled() {
-  return Boolean(load('prayer-notifications-enabled', false));
+  return Boolean(load('prayer-notifications-enabled', true));
 }
 
 export function setPrayerNotificationsEnabled(enabled) {
