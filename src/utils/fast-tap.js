@@ -137,7 +137,7 @@ export function initFastTap() {
 
   const triggerFastClick = (target, clientX = 0, clientY = 0) => {
     if (!target || target.disabled || target.getAttribute('aria-disabled') === 'true') return;
-    suppressedUntil = performance.now() + 360;
+    suppressedUntil = performance.now() + 700;
     lastFastTarget = target;
     lastFastX = clientX;
     lastFastY = clientY;
@@ -178,7 +178,15 @@ export function initFastTap() {
         return;
       }
 
-      // 2. Track all non-native buttons/cards for 0ms pointerup (prevents accidental drag-activations & >360ms double-toggles)
+      // 2. Fixed non-scrolling controls: fire on pointerdown (0ms latency)
+      if (e.pointerType !== 'mouse' && tapTarget.matches(INSTANT_DOWN_SELECTOR)) {
+        downTarget = null;
+        downPointerId = null;
+        triggerFastClick(tapTarget, e.clientX, e.clientY);
+        return;
+      }
+
+      // 3. All other buttons/cards: track for 0ms pointerup
       if (e.pointerType !== 'mouse') {
         downTarget = tapTarget;
         downPointerId = e.pointerId;
@@ -195,7 +203,7 @@ export function initFastTap() {
     (e) => {
       if (!pressedEl && !downTarget) return;
       if (downPointerId !== null && e.pointerId !== downPointerId) return;
-      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 10) {
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 16) {
         clearPressed();
         downTarget = null;
         downPointerId = null;
@@ -215,7 +223,7 @@ export function initFastTap() {
       downTarget = null;
       downPointerId = null;
 
-      if (dist > 10 || performance.now() - lastScrollAt < 140) return;
+      if (dist > 16 || performance.now() - lastScrollAt < 90) return;
       // Ensure finger lifted on or inside the same button/card
       if (!target.isConnected || (e.target && !target.contains(e.target))) return;
       triggerFastClick(target, e.clientX, e.clientY);

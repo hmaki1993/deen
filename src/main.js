@@ -460,7 +460,7 @@ function initApp() {
 
     invalidateTabCache();
     window.dispatchEvent(new HashChangeEvent('hashchange'));
-    prewarmTabs(['/', '/quran', '/tasbeeh', '/azkar', '/prayer', '/qibla']);
+    prewarmTabs(['/', '/quran', '/tasbeeh', '/azkar', '/prayer', '/qibla', '/stories']);
     syncPrayerNotificationsIfEnabled().catch(() => {});
   });
 
@@ -475,7 +475,7 @@ function initApp() {
         getCategories();
         getInstantCachedPrayerData();
         getTasbeehState().catch(() => {});
-        prewarmTabs(['/', '/quran', '/tasbeeh', '/azkar', '/prayer', '/qibla']);
+        prewarmTabs(['/', '/quran', '/tasbeeh', '/azkar', '/prayer', '/qibla', '/stories']);
         if (document.fonts && document.fonts.load) {
           document.fonts.load('700 1.7rem "Aref Ruqaa"', 'دِينٌ').catch(() => {});
           document.fonts.load('700 1.15rem "Amiri"', 'سورة الفاتحة').catch(() => {});
@@ -491,7 +491,13 @@ function initApp() {
     }, 10);
     setTimeout(() => {
       loadMushafReader().catch(() => {});
-    }, 900);
+    }, 200);
+    setTimeout(() => {
+      loadAzkarView().catch(() => {});
+    }, 350);
+    setTimeout(() => {
+      loadStoryView().catch(() => {});
+    }, 500);
   });
 
   // On first launch, prompt for required permissions upfront, then sync location & 7-day Adhan alarms

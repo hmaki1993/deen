@@ -31,7 +31,7 @@ import {
   computeNaflTimes,
   getTomorrowFastingOccasion,
 } from '../utils/prayer-calc.js';
-import { t } from '../i18n/index.js';
+import { t, getLang } from '../i18n/index.js';
 
 const BASE_URL = 'https://api.aladhan.com/v1';
 const FETCH_TIMEOUT_MS = 6500;

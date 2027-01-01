@@ -79,12 +79,20 @@ function mountTabPane(path, def, activateNow) {
   }
   if (!record.mounted) {
     record.mounted = true;
-    def.render(record.pane);
+    try {
+      def.render(record.pane);
+    } catch (e) {
+      console.error('Tab render error:', path, e);
+    }
   }
   if (activateNow) {
     record.pane.classList.add('is-active');
     if (typeof def.onActivate === 'function') {
-      def.onActivate(record.pane);
+      try {
+        def.onActivate(record.pane);
+      } catch (e) {
+        console.error('Tab activate error:', path, e);
+      }
     }
   }
   return record;
@@ -129,7 +137,7 @@ function deactivateCurrentView() {
 export function prewarmTabs(paths) {
   cancelPrewarm();
   if (!rootContainerEl || !Array.isArray(paths)) return;
-  let delay = 55;
+  let delay = 25;
   for (const path of paths) {
     const def = routes[path];
     if (!def || !def.keepAlive || tabPanes.has(path)) continue;
@@ -142,7 +150,7 @@ export function prewarmTabs(paths) {
       }
     }, delay);
     prewarmTimers.push(id);
-    delay += 110;
+    delay += 65;
   }
 }
 
@@ -298,14 +306,15 @@ export function initRouter(container) {
     const dist = Math.hypot(e.clientX - cardDownPos.x, e.clientY - cardDownPos.y);
     cardDownLink = null;
     cardDownPos = null;
-    if (dist > 18 || performance.now() - lastRouterScrollAt < 140) return;
+    if (dist > 24 || performance.now() - lastRouterScrollAt < 90) return;
     if (e.target.closest('.bookmark-card__delete')) return;
     const targetHash = linkEl.getAttribute('href');
     if (!targetHash || window.location.hash === targetHash) return;
+    e.preventDefault();
     linkEl.dispatchEvent(new CustomEvent('deen:link-activate', { bubbles: true }));
     lastFastNavAt = performance.now();
     runRouteNow(targetHash);
-  }, { passive: true });
+  }, { passive: false });
 
   document.addEventListener('pointercancel', () => {
     cardDownLink = null;

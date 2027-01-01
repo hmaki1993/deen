@@ -21,6 +21,7 @@ import {
   pad,
   formatPrayerTimeDisplay,
   getTimeDiff,
+  escapeHtml,
 } from '../utils/helpers.js';
 import { computeOfflineDateMeta } from '../utils/prayer-calc.js';
 
@@ -658,8 +659,23 @@ function initClockPickerEvents() {
           cancelAnimationFrame(clockRafId);
           clockRafId = null;
         }
-        renderTallCardCarousel(carousel);
-        carouselBuiltLang = getLang();
+        const curLang = getLang();
+        if (carouselBuiltLang !== curLang || !carousel.children.length) {
+          renderTallCardCarousel(carousel);
+          carouselBuiltLang = curLang;
+        } else {
+          const { hijri, greg } = getTodayDatesLine(curLang);
+          const locText = getHomeLocationText();
+          carousel.querySelectorAll('.tall-card-slide').forEach((s) => {
+            s.classList.toggle('is-selected', s.dataset.styleId === currentClockStyle);
+            const locSpan = s.querySelector('.home-clock-location span');
+            if (locSpan) locSpan.textContent = locText;
+            const hijriSpan = s.querySelector('.home-clock-dates__hijri');
+            if (hijriSpan && hijri) hijriSpan.textContent = hijri;
+            const gregSpan = s.querySelector('.home-clock-dates__greg');
+            if (gregSpan && greg) gregSpan.textContent = greg;
+          });
+        }
         backdrop.classList.remove('hidden');
         backdrop.classList.add('is-open');
         const activeSlide = carousel.querySelector(`.tall-card-slide[data-style-id="${currentClockStyle}"]`);
