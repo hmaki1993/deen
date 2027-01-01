@@ -206,8 +206,8 @@
             <span>تثبيت هذا الذكر ليظهر باستمرار كرسالة حالية للجميع</span>
           </label>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button id="btn-add-dhikr" class="btn btn--primary" type="button">نشر الذكر الآن</button>
-            <button id="btn-preview-toast" class="btn" type="button">معاينة 3 ثوانٍ</button>
+            <button id="btn-add-dhikr" class="btn btn--primary" type="button">إرسال ونشر للموبايلات الآن</button>
+            <button id="btn-preview-toast" class="btn" type="button">معاينة هنا (على الشاشة فقط)</button>
           </div>
           <div id="dhikr-msg" class="msg"></div>
         </div>
@@ -446,6 +446,10 @@
       `).join('') || '<div style="color:var(--muted);">لا توجد أذكار مضافة</div>';
     }
 
+    $('dhikr-ar').addEventListener('input', () => {
+      $('dhikr-msg').textContent = '';
+    });
+
     $('btn-add-dhikr').onclick = async () => {
       const text_ar = $('dhikr-ar').value.trim();
       const text_en = $('dhikr-en').value.trim();
@@ -464,10 +468,11 @@
       });
       if (res.ok) {
         $('dhikr-ar').value = ''; $('dhikr-en').value = ''; $('dhikr-pin').checked = true;
-        $('dhikr-msg').textContent = 'تم النشر بنجاح وسيصل للمستخدمين تلقائياً!';
+        $('dhikr-msg').textContent = 'تم الإرسال بنجاح — سيظهر على الموبايلات خلال ثوانٍ!';
         await loadDhikrList();
       } else {
-        $('dhikr-msg').textContent = 'تعذر النشر';
+        const errTxt = await res.text().catch(() => '');
+        $('dhikr-msg').textContent = 'تعذر الإرسال (' + res.status + ') ' + errTxt.slice(0, 80);
       }
     };
 
