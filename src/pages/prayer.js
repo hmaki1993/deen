@@ -5,6 +5,7 @@
  */
 
 import { t, getLang } from '../i18n/index.js';
+import { normalizeArabicWords } from '../utils/arabic.js';
 import {
   getPrayerTimes,
   getPrayerTimesByCity,
@@ -74,7 +75,16 @@ let prayerCountdownTimer = null;
 let latestTimings = null;
 let latestRawTimings = null;
 let lastLoadedAt = 0;
+let lastLoadedDateKey = '';
+let loadSeq = 0;
+let cityPickerReturnHandler = null;
+let adhanPreviewResetTimer = null;
 let selectedTrackerDateKey = null;
+
+function getLocalDateKey() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 function formatGregorianReadable(lang) {
   const now = new Date();
@@ -108,7 +118,7 @@ function buildHijriCardHtml(data, locNote = '') {
   const readable = formatGregorianReadable(lang);
 
   const badges = [];
-  const occasion = getSunnahOccasionForDate(new Date());
+  const occasion = getSunnahOccasionForDate(new Date(), data?.date?.hijri || null);
   if (occasion) badges.push(lang === 'ar' ? occasion.ar : occasion.en);
   if (locNote) badges.push(locNote);
   if (data?.offline) badges.push(t('prayer_offline_badge'));
@@ -285,6 +295,7 @@ function startPrayerCountdowns(timings) {
   latestTimings = timings;
   if (prayerCountdownTimer) clearInterval(prayerCountdownTimer);
   if (!timings) return;
+  let activeNextName = getNextPrayer(timings)?.name || '';
 
   const tick = () => {
     if (!isMounted || !latestTimings) {
@@ -292,6 +303,20 @@ function startPrayerCountdowns(timings) {
         clearInterval(prayerCountdownTimer);
         prayerCountdownTimer = null;
       }
+      return;
+    }
+    const todayKey = getLocalDateKey();
+    if (lastLoadedDateKey && todayKey !== lastLoadedDateKey) {
+      loadAndRender(false);
+      return;
+    }
+    const currentNextName = getNextPrayer(latestTimings)?.name || '';
+    if (currentNextName && currentNextName !== activeNextName) {
+      activeNextName = currentNextName;
+      const listEl = document.getElementById('prayer-list');
+      if (listEl) listEl.innerHTML = renderPrayerListHtml(latestTimings);
+      const naflSlot = document.getElementById('nafl-strip-slot');
+      if (naflSlot) naflSlot.innerHTML = renderNaflStripHtml(latestTimings);
       return;
     }
     document.querySelectorAll('[data-prayer-countdown]').forEach((el) => {
@@ -557,7 +582,8 @@ export function activate() {
   const trackerSlot = document.getElementById('prayer-tracker-slot');
   if (trackerSlot) trackerSlot.innerHTML = renderPrayerTrackerStripHtml();
   pullWidgetPrayerSync();
-  if (Date.now() - lastLoadedAt > 5 * 60 * 1000) {
+  const dateChanged = lastLoadedDateKey && getLocalDateKey() !== lastLoadedDateKey;
+  if (dateChanged || Date.now() - lastLoadedAt > 5 * 60 * 1000) {
     loadAndRender(false);
   }
 }
@@ -595,6 +621,10 @@ function bindAdhanVoiceEvents() {
     if (previewBtn) {
       e.stopPropagation();
       const id = previewBtn.dataset.previewAdhan;
+      if (adhanPreviewResetTimer) {
+        clearTimeout(adhanPreviewResetTimer);
+        adhanPreviewResetTimer = null;
+      }
       if (activePreviewId === id) {
         activePreviewId = null;
         updatePreviewButtonsUI();
@@ -603,6 +633,13 @@ function bindAdhanVoiceEvents() {
         activePreviewId = id;
         updatePreviewButtonsUI();
         await previewAdhanVoice(id);
+        adhanPreviewResetTimer = setTimeout(() => {
+          adhanPreviewResetTimer = null;
+          if (activePreviewId === id) {
+            activePreviewId = null;
+            updatePreviewButtonsUI();
+          }
+        }, 12000);
       }
       return;
     }
@@ -637,6 +674,7 @@ function bindAdhanVoiceEvents() {
 }
 
 async function loadAndRender(forceRefresh) {
+  const seq = ++loadSeq;
   const list = document.getElementById('prayer-list');
   if (forceRefresh && list) {
     list.innerHTML = `
@@ -653,6 +691,7 @@ async function loadAndRender(forceRefresh) {
     let resolvedCoords = null;
     try {
       const pos = await getUserLocation(forceRefresh);
+      if (!isMounted || seq !== loadSeq) return;
       resolvedCoords = pos;
       if (pos.city) {
         locNote = getLang() === 'ar' ? pos.city : (pos.cityEn || pos.city);
@@ -663,6 +702,7 @@ async function loadAndRender(forceRefresh) {
       // Use auto-detected official country calculation method (parity with Home & Adhan alarms!)
       data = await getPrayerTimes(pos.lat, pos.lng, null, forceRefresh);
     } catch {
+      if (!isMounted || seq !== loadSeq) return;
       const lastKnown = !forceRefresh ? getLastKnownLocation() : null;
       if (lastKnown) {
         resolvedCoords = lastKnown;
@@ -674,8 +714,9 @@ async function loadAndRender(forceRefresh) {
       }
     }
 
-    if (!isMounted) return;
+    if (!isMounted || seq !== loadSeq) return;
     lastLoadedAt = Date.now();
+    lastLoadedDateKey = getLocalDateKey();
     // Only re-sync 140+ Android AlarmManager entries on explicit user location refresh (startup already syncs!)
     if (forceRefresh) {
       syncPrayerNotificationsIfEnabled(resolvedCoords);
@@ -724,6 +765,16 @@ export function cleanup() {
   latestTimings = null;
   latestRawTimings = null;
   lastLoadedAt = 0;
+  lastLoadedDateKey = '';
+  loadSeq++;
+  if (cityPickerReturnHandler) {
+    document.removeEventListener('visibilitychange', cityPickerReturnHandler);
+    cityPickerReturnHandler = null;
+  }
+  if (adhanPreviewResetTimer) {
+    clearTimeout(adhanPreviewResetTimer);
+    adhanPreviewResetTimer = null;
+  }
   document.getElementById('prayer-sheet-backdrop')?.remove();
   if (prayerCountdownTimer) {
     clearInterval(prayerCountdownTimer);
@@ -918,7 +969,7 @@ function openPrayerCalibrationSheet(prayerKey) {
     setPerPrayerOffset(prayerKey, 0);
     if (!isSunrise) setPerPrayerIqamah(prayerKey, null);
     closeSheet();
-    await loadAndRender(true);
+    await loadAndRender(false);
     window.dispatchEvent(new CustomEvent('deen-location-updated', { detail: { prayerData: { timings: latestTimings } } }));
     await syncPrayerNotificationsIfEnabled();
     showToast(isAr ? 'تمت إعادة التوقيت للأصل' : 'Reset to original time', 'info', 1800);
@@ -976,10 +1027,14 @@ function openCityPickerModal() {
   const renderCities = (q = '') => {
     const listEl = document.getElementById('city-picker-list');
     if (!listEl) return;
-    const needle = q.trim().toLowerCase();
-    const filtered = QUICK_CITIES.filter(
-      (c) => !needle || c.nameAr.includes(needle) || c.nameEn.toLowerCase().includes(needle)
-    );
+    const rawNeedle = q.trim().toLowerCase();
+    const normNeedle = normalizeArabicWords(q || '');
+    const filtered = QUICK_CITIES.filter((c) => {
+      if (!rawNeedle) return true;
+      if (c.nameEn.toLowerCase().includes(rawNeedle)) return true;
+      if (c.nameAr.includes(rawNeedle)) return true;
+      return normNeedle ? normalizeArabicWords(c.nameAr).includes(normNeedle) : false;
+    });
     listEl.innerHTML = filtered
       .map(
         (c, idx) => `
@@ -1007,13 +1062,21 @@ function openCityPickerModal() {
         'info',
         2600
       );
-      const onReturn = () => {
+      if (cityPickerReturnHandler) {
+        document.removeEventListener('visibilitychange', cityPickerReturnHandler);
+      }
+      cityPickerReturnHandler = () => {
         if (document.visibilityState !== 'visible') return;
-        document.removeEventListener('visibilitychange', onReturn);
+        document.removeEventListener('visibilitychange', cityPickerReturnHandler);
+        cityPickerReturnHandler = null;
         loadAndRender(true);
       };
-      document.addEventListener('visibilitychange', onReturn);
-      await openLocationSettings();
+      document.addEventListener('visibilitychange', cityPickerReturnHandler);
+      const opened = await openLocationSettings().catch(() => false);
+      if (!opened && cityPickerReturnHandler) {
+        document.removeEventListener('visibilitychange', cityPickerReturnHandler);
+        cityPickerReturnHandler = null;
+      }
       return;
     }
     await loadAndRender(true);

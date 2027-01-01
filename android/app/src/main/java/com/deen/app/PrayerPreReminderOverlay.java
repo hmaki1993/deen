@@ -52,8 +52,20 @@ public final class PrayerPreReminderOverlay {
 
     public static boolean canShow(Context context) {
         if (context == null) return false;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            return Settings.canDrawOverlays(context.getApplicationContext());
+        Context appCtx = context.getApplicationContext();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(appCtx)) {
+            return false;
+        }
+        try {
+            android.app.KeyguardManager km = (android.app.KeyguardManager) appCtx.getSystemService(Context.KEYGUARD_SERVICE);
+            if (km != null && km.isKeyguardLocked()) {
+                return false;
+            }
+            android.os.PowerManager pm = (android.os.PowerManager) appCtx.getSystemService(Context.POWER_SERVICE);
+            if (pm != null && !pm.isInteractive()) {
+                return false;
+            }
+        } catch (Exception ignored) {
         }
         return true;
     }
@@ -73,6 +85,17 @@ public final class PrayerPreReminderOverlay {
         boolean isSunrise,
         int prayerIndex
     ) {
+        return show(context, prayerNameAr, prayerNameEn, isSunrise, prayerIndex, null);
+    }
+
+    public static boolean show(
+        Context context,
+        String prayerNameAr,
+        String prayerNameEn,
+        boolean isSunrise,
+        int prayerIndex,
+        Runnable onOverlayFailed
+    ) {
         if (context == null) return false;
         final Context appCtx = context.getApplicationContext();
         // Play the peaceful Hijaz Islamic chime
@@ -86,7 +109,7 @@ public final class PrayerPreReminderOverlay {
             String subStr = isAr
                 ? (isSunrise ? "بادر بصلاة الفجر • اضغط للإخفاء" : "استعد للصلاة • اضغط للإخفاء")
                 : (isSunrise ? "Pray Fajr before sunrise • Tap to dismiss" : "Prepare for prayer • Tap to dismiss");
-            showOnMainThread(appCtx, titleStr, subStr, isSunrise ? "☀" : "☾", AUTO_DISMISS_MS, false, true, null, true);
+            showOnMainThread(appCtx, titleStr, subStr, isSunrise ? "☀" : "☾", AUTO_DISMISS_MS, false, true, null, true, onOverlayFailed);
         });
         return true;
     }
@@ -168,6 +191,10 @@ public final class PrayerPreReminderOverlay {
     }
 
     public static boolean showPrayerTime(Context context, String prayerNameAr, String prayerNameEn, boolean isSunrise) {
+        return showPrayerTime(context, prayerNameAr, prayerNameEn, isSunrise, null);
+    }
+
+    public static boolean showPrayerTime(Context context, String prayerNameAr, String prayerNameEn, boolean isSunrise, Runnable onOverlayFailed) {
         if (context == null) return false;
         final Context appCtx = context.getApplicationContext();
         if (isSunrise) {
@@ -182,12 +209,16 @@ public final class PrayerPreReminderOverlay {
             String subStr = isAr
                 ? (isSunrise ? "أشرقت الشمس • اضغط للإخفاء" : "حي على الصلاة • اضغط لإيقاف الأذان")
                 : (isSunrise ? "Sun has risen • Tap to dismiss" : "Hayya 'alas-Salah • Tap to stop Adhan");
-            showOnMainThread(appCtx, titleStr, subStr, isSunrise ? "☀" : "☾", 10_000L, !isSunrise, true, null, true);
+            showOnMainThread(appCtx, titleStr, subStr, isSunrise ? "☀" : "☾", 10_000L, !isSunrise, true, null, true, onOverlayFailed);
         });
         return true;
     }
 
     public static boolean showIqamah(Context context, String prayerNameAr, String prayerNameEn) {
+        return showIqamah(context, prayerNameAr, prayerNameEn, null);
+    }
+
+    public static boolean showIqamah(Context context, String prayerNameAr, String prayerNameEn, Runnable onOverlayFailed) {
         if (context == null) return false;
         final Context appCtx = context.getApplicationContext();
         playIslamicChime(appCtx);
@@ -200,7 +231,7 @@ public final class PrayerPreReminderOverlay {
             String subStr = isAr
                 ? "قد قامت الصلاة • اضغط للإخفاء"
                 : "Prayer is starting • Tap to dismiss";
-            showOnMainThread(appCtx, titleStr, subStr, "✦", AUTO_DISMISS_MS, false, true, null, true);
+            showOnMainThread(appCtx, titleStr, subStr, "✦", AUTO_DISMISS_MS, false, true, null, true, onOverlayFailed);
         });
         return true;
     }
@@ -210,6 +241,10 @@ public final class PrayerPreReminderOverlay {
     }
 
     public static boolean showAzkarReminder(Context context, String title, String body, String openRoute) {
+        return showAzkarReminder(context, title, body, openRoute, null);
+    }
+
+    public static boolean showAzkarReminder(Context context, String title, String body, String openRoute, Runnable onOverlayFailed) {
         if (context == null) return false;
         final Context appCtx = context.getApplicationContext();
         playIslamicChime(appCtx);
@@ -222,7 +257,7 @@ public final class PrayerPreReminderOverlay {
             String b = (body != null && !body.isEmpty())
                 ? body
                 : (isAr ? "اضغط للإخفاء" : "Tap to dismiss");
-            showOnMainThread(appCtx, t, b, "✦", AUTO_DISMISS_MS, false, true, openRoute, false);
+            showOnMainThread(appCtx, t, b, "✦", AUTO_DISMISS_MS, false, true, openRoute, false, onOverlayFailed);
         });
         return true;
     }
@@ -308,6 +343,21 @@ public final class PrayerPreReminderOverlay {
         boolean playHaptic,
         String openRouteOnTap,
         boolean singleLine
+    ) {
+        showOnMainThread(ctx, titleStr, subStr, iconGlyph, dismissMs, stopAdhanOnTap, playHaptic, openRouteOnTap, singleLine, null);
+    }
+
+    private static void showOnMainThread(
+        Context ctx,
+        String titleStr,
+        String subStr,
+        String iconGlyph,
+        long dismissMs,
+        boolean stopAdhanOnTap,
+        boolean playHaptic,
+        String openRouteOnTap,
+        boolean singleLine,
+        Runnable onOverlayFailed
     ) {
         dismissImmediate();
 
@@ -497,8 +547,7 @@ public final class PrayerPreReminderOverlay {
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 overlayType,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                    | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED,
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT
             );
             // Always anchor to physical RIGHT edge so right-rounded card, right-swipe, and +320dp slide stay consistent in RTL Arabic & LTR English!
@@ -531,6 +580,9 @@ public final class PrayerPreReminderOverlay {
             MAIN_HANDLER.postDelayed(pendingDismiss, dismissMs);
         } catch (Exception ignored) {
             dismissImmediate();
+            if (onOverlayFailed != null) {
+                try { onOverlayFailed.run(); } catch (Exception ignored2) {}
+            }
         }
     }
 

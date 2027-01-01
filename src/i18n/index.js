@@ -12,7 +12,10 @@ import en from './en.js';
 const translations = { ar, en };
 
 /** Current language (default: Arabic) */
-let currentLang = localStorage.getItem('deen-lang') || 'ar';
+let currentLang = 'ar';
+try {
+  currentLang = localStorage.getItem('deen-lang') || 'ar';
+} catch {}
 
 /**
  * Apply language settings to the document root element.
@@ -65,7 +68,9 @@ export function getLang() {
 export function setLang(lang) {
   if (lang !== 'ar' && lang !== 'en') return;
   currentLang = lang;
-  localStorage.setItem('deen-lang', lang);
+  try {
+    localStorage.setItem('deen-lang', lang);
+  } catch {}
   applyLang(lang);
   // Dispatch event for reactive updates across the app
   window.dispatchEvent(new CustomEvent('langchange', { detail: { lang } }));

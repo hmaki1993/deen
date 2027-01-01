@@ -4,7 +4,7 @@
  */
 
 import { getLang } from '../i18n/index.js';
-import { PROPHETS_INDEX } from '../api/stories.js';
+import { PROPHETS_INDEX, getProphetMetaById } from '../api/stories.js';
 import { getReadStories, getLastReadStory } from '../utils/storage.js';
 import { normalizeArabicWords } from '../utils/arabic.js';
 import { formatNum, escapeHtml } from '../utils/helpers.js';
@@ -14,6 +14,8 @@ const HEADPHONE_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="non
 function buildContinueMarkup(isAr) {
   const last = getLastReadStory();
   if (!last || !last.id) return '';
+  const meta = getProphetMetaById(last.id);
+  const displayName = isAr ? (meta?.nameAr || last.nameAr) : (meta?.nameEn || last.nameAr);
   return `
     <a href="#/stories/${encodeURIComponent(last.id)}" class="story-continue-pill">
       <span class="story-continue-pill__icon" aria-hidden="true">
@@ -21,7 +23,7 @@ function buildContinueMarkup(isAr) {
       </span>
       <span class="story-continue-pill__text">
         <span>${isAr ? 'متابعة القراءة:' : 'Continue:'}</span>
-        <strong>${escapeHtml(last.nameAr)}</strong>
+        <strong>${escapeHtml(displayName)}</strong>
       </span>
       <span class="story-continue-pill__arrow" aria-hidden="true">${isAr ? '‹' : '›'}</span>
     </a>

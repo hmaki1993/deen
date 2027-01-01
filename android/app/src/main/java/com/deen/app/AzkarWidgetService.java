@@ -20,10 +20,24 @@ public class AzkarWidgetService extends RemoteViewsService {
     }
 
     private static final class AzkarRemoteViewsFactory implements RemoteViewsFactory {
+        private static final class Snapshot {
+            final List<AzkarWidgetStore.ZikrItem> items;
+            final String categoryId;
+            final TasbeehWidgetClockRenderer.ThemePalette palette;
+
+            Snapshot(
+                List<AzkarWidgetStore.ZikrItem> items,
+                String categoryId,
+                TasbeehWidgetClockRenderer.ThemePalette palette
+            ) {
+                this.items = items;
+                this.categoryId = categoryId;
+                this.palette = palette;
+            }
+        }
+
         private final Context context;
-        private List<AzkarWidgetStore.ZikrItem> items = new ArrayList<>();
-        private String categoryId = "morning";
-        private TasbeehWidgetClockRenderer.ThemePalette palette;
+        private volatile Snapshot snap = new Snapshot(new ArrayList<>(), "morning", null);
 
         AzkarRemoteViewsFactory(Context context) {
             this.context = context;
@@ -41,33 +55,35 @@ public class AzkarWidgetService extends RemoteViewsService {
 
         private void reload() {
             String clockStyle = TasbeehStore.getWidgetClockStyle(context);
-            palette = TasbeehWidgetClockRenderer.getPalette(clockStyle);
-            categoryId = AzkarWidgetStore.getActiveCategory(context);
-            items = AzkarWidgetStore.getItemsForCategory(context, categoryId);
+            TasbeehWidgetClockRenderer.ThemePalette palette = TasbeehWidgetClockRenderer.getPalette(clockStyle);
+            String categoryId = AzkarWidgetStore.getActiveCategory(context);
+            List<AzkarWidgetStore.ZikrItem> items = AzkarWidgetStore.getItemsForCategory(context, categoryId);
+            snap = new Snapshot(items, categoryId, palette);
         }
 
         @Override
         public void onDestroy() {
-            items.clear();
+            snap = new Snapshot(new ArrayList<>(), "morning", null);
         }
 
         @Override
         public int getCount() {
-            return items.size();
+            return snap.items.size();
         }
 
         @Override
         public RemoteViews getViewAt(int position) {
-            if (position < 0 || position >= items.size()) return null;
-            AzkarWidgetStore.ZikrItem item = items.get(position);
-            int curCount = AzkarWidgetStore.getZikrCount(context, categoryId, item.index);
+            Snapshot cur = snap;
+            if (position < 0 || position >= cur.items.size()) return null;
+            AzkarWidgetStore.ZikrItem item = cur.items.get(position);
+            int curCount = AzkarWidgetStore.getZikrCount(context, cur.categoryId, item.index);
             boolean completed = curCount >= item.maxCount;
 
-            int inkPrimary = palette != null ? palette.inkPrimary : 0xFFF3F2EE;
-            int inkSecondary = palette != null ? palette.inkSecondary : 0xFFB8B8C4;
-            int accent = palette != null ? palette.accent : 0xFFE2C992;
+            int inkPrimary = cur.palette != null ? cur.palette.inkPrimary : 0xFFF3F2EE;
+            int inkSecondary = cur.palette != null ? cur.palette.inkSecondary : 0xFFB8B8C4;
+            int accent = cur.palette != null ? cur.palette.accent : 0xFFE2C992;
 
-            boolean isLight = palette != null && palette.isLight;
+            boolean isLight = cur.palette != null && cur.palette.isLight;
             int cardRes = isLight
                 ? (completed ? R.drawable.tasbeeh_widget_azkar_card_done_light : R.drawable.tasbeeh_widget_azkar_card_light)
                 : (completed ? R.drawable.tasbeeh_widget_azkar_card_done : R.drawable.tasbeeh_widget_azkar_card);
@@ -116,7 +132,8 @@ public class AzkarWidgetService extends RemoteViewsService {
 
         @Override
         public long getItemId(int position) {
-            return (categoryId != null ? categoryId.hashCode() * 100L : 0L) + position;
+            Snapshot cur = snap;
+            return (cur.categoryId != null ? cur.categoryId.hashCode() * 100L : 0L) + position;
         }
 
         @Override

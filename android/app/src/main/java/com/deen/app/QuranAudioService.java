@@ -55,6 +55,8 @@ public class QuranAudioService extends Service {
     }
 
     private static volatile boolean audioPlaybackActive = false;
+    private static volatile boolean sessionActive = false;
+    private static volatile boolean serviceRunning = false;
     private static volatile MediaControlListener mediaControlListener = null;
 
     public static boolean isPlaybackActive() {
@@ -65,8 +67,24 @@ public class QuranAudioService extends Service {
         audioPlaybackActive = active;
     }
 
+    public static boolean isSessionActive() {
+        return sessionActive || audioPlaybackActive;
+    }
+
+    public static void markSessionActive(boolean active) {
+        sessionActive = active;
+    }
+
+    public static boolean isServiceRunning() {
+        return serviceRunning;
+    }
+
     public static void setMediaControlListener(MediaControlListener listener) {
         mediaControlListener = listener;
+    }
+
+    static void dispatchControlFromReceiver(String action, long posMs) {
+        dispatchControl(action, posMs);
     }
 
     private static void dispatchControl(String action, long posMs) {
@@ -90,6 +108,7 @@ public class QuranAudioService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        serviceRunning = true;
         ensureChannel();
         albumArt = loadAppArtwork();
         initMediaSession();
@@ -107,6 +126,7 @@ public class QuranAudioService extends Service {
                 Rect dst = new Rect(pad, pad, size - pad, size - pad);
                 Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
                 canvas.drawBitmap(fg, null, dst, paint);
+                fg.recycle();
                 return out;
             }
         } catch (Exception ignored) {
@@ -154,6 +174,7 @@ public class QuranAudioService extends Service {
                 public void onStop() {
                     dispatchControl("stop", 0L);
                     audioPlaybackActive = false;
+                    sessionActive = false;
                     releaseLocks();
                     stopForegroundSafely();
                     stopSelf();
@@ -202,6 +223,7 @@ public class QuranAudioService extends Service {
                 dispatchControl("stop", 0L);
             }
             audioPlaybackActive = false;
+            sessionActive = false;
             releaseLocks();
             stopForegroundSafely();
             stopSelf();
@@ -222,6 +244,8 @@ public class QuranAudioService extends Service {
             dispatchControl("prev", 0L);
             return START_NOT_STICKY;
         }
+
+        sessionActive = true;
 
         String title = intent != null ? intent.getStringExtra(EXTRA_TITLE) : null;
         String subtitle = intent != null ? intent.getStringExtra(EXTRA_SUBTITLE) : null;
@@ -333,12 +357,13 @@ public class QuranAudioService extends Service {
     }
 
     private PendingIntent makeActionPi(String action, int reqCode, boolean fromNotif) {
-        Intent i = new Intent(this, QuranAudioService.class);
+        Intent i = new Intent(this, QuranAudioActionReceiver.class);
+        i.setPackage(getPackageName());
         i.setAction(action);
         if (fromNotif) i.putExtra(EXTRA_FROM_NOTIFICATION, true);
         int piFlags = PendingIntent.FLAG_UPDATE_CURRENT
             | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
-        return PendingIntent.getService(this, reqCode, i, piFlags);
+        return PendingIntent.getBroadcast(this, reqCode, i, piFlags);
     }
 
     private Notification buildNotification(String title, String subtitle, boolean isPlaying) {
@@ -495,7 +520,10 @@ public class QuranAudioService extends Service {
 
     @Override
     public void onDestroy() {
+        serviceRunning = false;
+        sessionActive = false;
         audioPlaybackActive = false;
+        albumArt = null;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && mediaSession != null) {
             try {
                 mediaSession.setActive(false);

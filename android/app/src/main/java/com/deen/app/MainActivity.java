@@ -71,7 +71,21 @@ public class MainActivity extends BridgeActivity {
     private int lastInsetLeft = -1;
     private int lastInsetRight = -1;
     private Runnable pendingInsetDispatch = null;
-    private String pendingRouteHash = null;
+    private static volatile String pendingRouteHash = null;
+    private static java.lang.ref.WeakReference<MainActivity> activeInstance = new java.lang.ref.WeakReference<>(null);
+
+    public static String consumePendingRoute() {
+        String r = pendingRouteHash;
+        pendingRouteHash = null;
+        return r != null ? r : "";
+    }
+
+    public static void resumeWebViewForMedia() {
+        MainActivity ma = activeInstance.get();
+        if (ma != null && !ma.isFinishing() && !ma.isDestroyed()) {
+            ma.runOnUiThread(ma::resumeWebViewIfPaused);
+        }
+    }
 
     public static boolean isForegroundCaptureReady() {
         return foregroundWindowFocused;
@@ -84,8 +98,8 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        // Switch away from splash launch theme immediately so popups/dialogs/selection bars never inherit @drawable/splash
-        setTheme(R.style.AppTheme_NoActionBar);
+        androidx.core.splashscreen.SplashScreen.installSplashScreen(this);
+        activeInstance = new java.lang.ref.WeakReference<>(this);
         registerPlugin(VolumeControl.class);
         registerPlugin(DeenSystemPlugin.class);
         registerPlugin(TasbeehPlugin.class);
@@ -138,7 +152,7 @@ public class MainActivity extends BridgeActivity {
         final String routeHash = intent.getStringExtra("open_route");
         intent.removeExtra("open_route");
         // Strictly allowlist internal hash routes (prevents arbitrary JS injection from external Intents)
-        if (routeHash == null || !routeHash.matches("^#/(|tasbeeh|prayer|qibla|azkar|azkar/(morning|evening|my-duas)|quran|quran/\\d+(/\\d+)?)$")) return;
+        if (routeHash == null || !routeHash.matches("^#/(|tasbeeh|prayer|qibla|azkar|azkar/(morning|evening|my-duas)|stories|stories/[a-zA-Z0-9_-]+|quran|quran/\\d+(/\\d+)?)$")) return;
         pendingRouteHash = routeHash;
 
         Bridge bridge = getBridge();
@@ -147,16 +161,9 @@ public class MainActivity extends BridgeActivity {
             final String js =
                 "window.__deenPendingRoute = '" + routeHash + "';"
                 + "if (window.__deenAppReady && window.location.hash !== '" + routeHash + "') { window.location.hash = '" + routeHash + "'; }";
-            // Apply immediately for warm starts AND retry after load for slow cold starts
             webView.post(() -> {
                 try { webView.evaluateJavascript(js, null); } catch (Exception ignored) {}
             });
-            webView.postDelayed(() -> {
-                try { webView.evaluateJavascript(js, null); } catch (Exception ignored) {}
-            }, 600L);
-            webView.postDelayed(() -> {
-                try { webView.evaluateJavascript(js, null); } catch (Exception ignored) {}
-            }, 1450L);
         }
     }
 
@@ -220,9 +227,9 @@ public class MainActivity extends BridgeActivity {
     public void onStop() {
         super.onStop();
         if (!isChangingConfigurations()) {
-            // Release Chromium/WebView timer overhead in background unless Quran audio is playing
+            // Release Chromium/WebView timer overhead in background unless Quran audio session is active
             // (Do NOT clearCache(false) on every onStop — keeps resume instant!)
-            if (!QuranAudioService.isPlaybackActive()) {
+            if (!QuranAudioService.isSessionActive()) {
                 Bridge bridge = getBridge();
                 WebView webView = bridge != null ? bridge.getWebView() : null;
                 if (webView != null) {
@@ -237,6 +244,9 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
+        if (activeInstance.get() == this) {
+            activeInstance.clear();
+        }
         Bridge bridge = getBridge();
         WebView wv = bridge != null ? bridge.getWebView() : null;
         if (wv != null && pendingInsetDispatch != null) {
@@ -249,7 +259,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
-        if (level >= TRIM_MEMORY_UI_HIDDEN && !QuranAudioService.isPlaybackActive()) {
+        if (level >= TRIM_MEMORY_UI_HIDDEN && !QuranAudioService.isSessionActive()) {
             Bridge bridge = getBridge();
             WebView webView = bridge != null ? bridge.getWebView() : null;
             if (webView != null) {

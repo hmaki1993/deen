@@ -526,6 +526,18 @@ export const audioPlayer = {
 
   scheduleOpId: 0,
   consecutiveErrors: 0,
+  _waChainGen: 0,
+  _hasActivatedBg: false,
+  _waStartCtxTime: 0,
+  _waCurrentDuration: 0,
+
+  _stopStoryAudioIfActive() {
+    try {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('deen:stop-story-audio'));
+      }
+    } catch {}
+  },
 
   init(ayahs, surahNumber, onStateChange) {
     this.isBlocked = false;
@@ -534,6 +546,10 @@ export const audioPlayer = {
     this.surahNumber = surahNumber;
 
     if (surahChanged) {
+      if (!this.isPlaying) {
+        this._stopAudio();
+        this.currentAyah = null;
+      }
       this.startAyahNum = null;
       this.endAyahNum = null;
       this.currentAyahPlayCount = 0;
@@ -543,16 +559,14 @@ export const audioPlayer = {
     if (onStateChange) {
       this.listeners.push(onStateChange);
     }
-    this.isSurahMode = false;
+    if (surahChanged) {
+      this.isSurahMode = false;
+    }
 
     // Warm exact millisecond timestamps in background for continuous pitch-preserved speed mode!
     const reciterId = getReciter();
     if (surahNumber && hasContinuousTimingSupport(reciterId)) {
       fetchQdcChapterAudio(reciterId, surahNumber).catch(() => {});
-    }
-    // Warm first ayah buffer for instant 0ms start!
-    if (surahNumber && this.surahAyahs.length > 0) {
-      fetchAndDecodeAyahBuffer(getAudioUrl(surahNumber, this.surahAyahs[0].numberInSurah));
     }
   },
 
@@ -567,6 +581,7 @@ export const audioPlayer = {
   },
 
   _preloadNext(currentAyah) {
+    if (this._isWebAudioMode) return;
     disposeAudio(this.preloadedAudio);
     this.preloadedAudio = null;
     this.preloadedAyah = null;
@@ -575,6 +590,7 @@ export const audioPlayer = {
     if (!nextInfo) return;
 
     const nextUrl = getAudioUrl(this.surahNumber, nextInfo.ayah.numberInSurah);
+    if (!nextUrl) return;
     const cachedBlob = audioBlobCache.get(nextUrl);
     if (cachedBlob) {
       this.preloadedAudio = this._createAudio(cachedBlob);
@@ -656,6 +672,7 @@ export const audioPlayer = {
     const directFullUrl = preferContinuousStream ? getFullSurahAudioUrl(this.surahNumber) : null;
 
     if (directFullUrl) {
+      this._stopStoryAudioIfActive();
       this._stopAudio();
       this.isSurahMode = true;
       this.surahTimestamps = [];
@@ -761,7 +778,7 @@ export const audioPlayer = {
           const curTs = this.surahTimestamps.find(
             (item) => item.ayahNum === this.currentAyah.numberInSurah
           );
-          if (curTs && nowMs >= curTs.toMs - 40) {
+          if (curTs && nowMs >= curTs.toMs - AUDIO_SYNC_LEAD_MS - 20) {
             if (this.currentAyahPlayCount < this.ayahRepeatCount - 1) {
               this.currentAyahPlayCount++;
               seekGuardUntil = performance.now() + 260;
@@ -810,6 +827,19 @@ export const audioPlayer = {
         fetchQdcChapterAudio(reciterId, this.surahNumber).then((qdcData) => {
           if (this.scheduleOpId !== currentOp || audio._cleaned) return;
           if (!qdcData) {
+            if (this.surahAyahs.length > 0 && EVERYAYAH_RECITERS[reciterId]) {
+              this.playFullSurah(this.surahNumber, true, effectiveStartNum);
+              return;
+            }
+            if (Number.isFinite(audio.duration) && audio.duration > 0 && this.surahAyahs.length > 0) {
+              this.surahTimestamps = buildProportionalTimestamps(this.surahAyahs, audio.duration, this.surahNumber);
+              this.hasExactTimestamps = this.surahTimestamps.length > 0;
+              applyPendingSeek();
+              syncCurrentAyahFromClock();
+              this.notify();
+              return;
+            }
+            this._timingFailedFallback = true;
             unmuteCleanly();
             return;
           }
@@ -824,6 +854,10 @@ export const audioPlayer = {
       audio.addEventListener('loadedmetadata', () => {
         if (this.scheduleOpId !== currentOp || audio._cleaned) return;
         enforceRate();
+        if (this._timingFailedFallback && !this.hasExactTimestamps && this.surahAyahs.length > 0) {
+          this.surahTimestamps = buildProportionalTimestamps(this.surahAyahs, audio.duration, this.surahNumber);
+          this.hasExactTimestamps = this.surahTimestamps.length > 0;
+        }
         applyPendingSeek();
         this.notify();
       });
@@ -855,6 +889,19 @@ export const audioPlayer = {
       audio.addEventListener('ended', () => {
         unmuteCleanly();
         if (this.scheduleOpId === currentOp && !audio._cleaned) {
+          if (this.ayahRepeatCount > 1 && this.currentAyah && this.currentAyahPlayCount < this.ayahRepeatCount - 1) {
+            const curTs = this.surahTimestamps.find((item) => item.ayahNum === this.currentAyah.numberInSurah);
+            if (curTs) {
+              this.currentAyahPlayCount++;
+              seekGuardUntil = performance.now() + 260;
+              this._seekGuardUntil = seekGuardUntil;
+              try {
+                audio.currentTime = getSafeAyahSeekSec(curTs);
+                audio.play().catch(() => {});
+                return;
+              } catch {}
+            }
+          }
           this.stop();
         }
       });
@@ -998,9 +1045,11 @@ export const audioPlayer = {
   },
 
   _playAyahWebAudio(startAyah, ctx) {
+    this._stopStoryAudioIfActive();
     this.isSurahMode = false;
     this._stopAudio();
     this._isWebAudioMode = true;
+    this._waChainGen++;
 
     this.currentAyah = startAyah;
     this.isPlaying = true;
@@ -1041,6 +1090,8 @@ export const audioPlayer = {
       node._gain = gain;
       node.start(startAt, entry.offset, entry.duration);
       this._waNodes.push(node);
+      this._waStartCtxTime = startAt;
+      this._waCurrentDuration = entry.duration;
       return { node, endAt };
     };
 
@@ -1048,6 +1099,7 @@ export const audioPlayer = {
     // Schedules ayah N+1 on the C++ WebAudio hardware clock with 38ms smooth overlap (ZERO pause!)
     const scheduleChain = (ayah, scheduledNode, scheduledEndAt) => {
       if (this.scheduleOpId !== currentOp) return;
+      const chainGen = this._waChainGen;
 
       // Eagerly pre-decode N+1 and N+2 in parallel while ayah N is playing
       const nextInfo = this._getNextAyahInfo(ayah);
@@ -1066,7 +1118,7 @@ export const audioPlayer = {
 
         // Lock N+1 directly onto the hardware audio clock overlapping the 38ms fade-out tail (ZERO gap!)
         nextPromise.then((nextEntry) => {
-          if (!nextEntry || this.scheduleOpId !== currentOp) return;
+          if (!nextEntry || this.scheduleOpId !== currentOp || this._waChainGen !== chainGen) return;
           if (scheduledNode._finished) return;
           const startAt = Math.max(ctx.currentTime + 0.005, scheduledEndAt - CROSSFADE_SEC);
           const created = createCrossfadedNode(nextEntry, startAt, true);
@@ -1084,7 +1136,7 @@ export const audioPlayer = {
 
         if (this.scheduleOpId !== currentOp || !this.isPlaying) return;
 
-        if (nextScheduledNode && !nextScheduledNode._finished) {
+        if (nextScheduledNode && !nextScheduledNode._finished && this._waChainGen === chainGen) {
           if (nextInfo.isRepeat) {
             this.currentAyahPlayCount++;
           } else {
@@ -1151,6 +1203,7 @@ export const audioPlayer = {
 
   _playAyahHtmlAudio(ayah) {
     if (this.isBlocked || !ayah) return;
+    this._stopStoryAudioIfActive();
     this.isSurahMode = false;
     this._isWebAudioMode = false;
     this._stopAudio();
@@ -1215,6 +1268,10 @@ export const audioPlayer = {
       this.preloadedAyah = null;
     } else {
       const rawUrl = getAudioUrl(this.surahNumber, nextInfo.ayah.numberInSurah);
+      if (!rawUrl) {
+        this.stop();
+        return;
+      }
       audio = this._createAudio(getPlayableAudioUrl(rawUrl));
     }
 
@@ -1239,9 +1296,10 @@ export const audioPlayer = {
 
   playNext() {
     if (!this.currentAyah) return;
+    const maxAyah = this.endAyahNum || this.surahAyahs.length;
     const currentIndex = this.surahAyahs.findIndex((a) => a.number === this.currentAyah.number);
-    if (currentIndex >= 0 && currentIndex < this.surahAyahs.length - 1) {
-      const nextAyah = this.surahAyahs[currentIndex + 1];
+    const nextAyah = currentIndex >= 0 ? this.surahAyahs[currentIndex + 1] : null;
+    if (nextAyah && nextAyah.numberInSurah <= maxAyah) {
       if (this.isSurahMode && this.activeAudio && this.surahTimestamps.length > 0) {
         const ts = this.surahTimestamps.find((item) => item.ayahNum === nextAyah.numberInSurah);
         if (ts) {
@@ -1266,9 +1324,10 @@ export const audioPlayer = {
 
   playPrevious() {
     if (!this.currentAyah) return;
+    const minAyah = this.startAyahNum || 1;
     const currentIndex = this.surahAyahs.findIndex((a) => a.number === this.currentAyah.number);
-    if (currentIndex > 0) {
-      const prevAyah = this.surahAyahs[currentIndex - 1];
+    const prevAyah = currentIndex > 0 ? this.surahAyahs[currentIndex - 1] : null;
+    if (prevAyah && prevAyah.numberInSurah >= minAyah) {
       if (this.isSurahMode && this.activeAudio && this.surahTimestamps.length > 0) {
         const ts = this.surahTimestamps.find((item) => item.ayahNum === prevAyah.numberInSurah);
         if (ts) {
@@ -1289,19 +1348,25 @@ export const audioPlayer = {
     }
   },
 
+  pause() {
+    if (!this.isPlaying) return;
+    this.isPlaying = false;
+    if (this._isWebAudioMode && sharedAudioCtx && sharedAudioCtx.state === 'running') {
+      sharedAudioCtx.suspend().catch(() => {});
+    }
+    disposeAudio(this.fadingAudio);
+    this.fadingAudio = null;
+    if (this.activeAudio) {
+      this.activeAudio.pause();
+    }
+    this.notify();
+  },
+
   togglePlay() {
     if (this.isPlaying) {
-      this.isPlaying = false;
-      if (this._isWebAudioMode && sharedAudioCtx && sharedAudioCtx.state === 'running') {
-        sharedAudioCtx.suspend().catch(() => {});
-      }
-      disposeAudio(this.fadingAudio);
-      this.fadingAudio = null;
-      if (this.activeAudio) {
-        this.activeAudio.pause();
-      }
-      this.notify();
+      this.pause();
     } else if (this._isWebAudioMode && this.currentAyah && sharedAudioCtx) {
+      this._stopStoryAudioIfActive();
       this.isPlaying = true;
       if (this._waNodes.length > 0) {
         sharedAudioCtx.resume().catch(() => {});
@@ -1310,6 +1375,7 @@ export const audioPlayer = {
         this.playAyah(this.currentAyah);
       }
     } else if (this.activeAudio && (this.currentAyah || this.isSurahMode)) {
+      this._stopStoryAudioIfActive();
       this.isPlaying = true;
       this.activeAudio.playbackRate = this.playbackRate;
       this.activeAudio.play().catch(() => {
@@ -1423,12 +1489,24 @@ export const audioPlayer = {
 
       const isBarActive = Boolean(this.currentAyah || this.isSurahMode);
       const isPlayingNow = Boolean(this.isPlaying && isBarActive);
+      if (!isBarActive && !this._hasActivatedBg) {
+        return;
+      }
+      if (isBarActive) {
+        this._hasActivatedBg = true;
+      } else {
+        this._hasActivatedBg = false;
+      }
       const rateNow = Number(this.playbackRate || 1.0);
       let durationMs = 0;
       let positionMs = 0;
       if (this.activeAudio && Number.isFinite(this.activeAudio.duration) && this.activeAudio.duration > 0) {
         durationMs = Math.round(this.activeAudio.duration * 1000);
         positionMs = Math.round(Math.max(0, this.activeAudio.currentTime || 0) * 1000);
+      } else if (this._isWebAudioMode && this._waCurrentDuration > 0 && sharedAudioCtx) {
+        durationMs = Math.round(this._waCurrentDuration * 1000);
+        const elapsed = Math.max(0, sharedAudioCtx.currentTime - (this._waStartCtxTime || 0));
+        positionMs = Math.min(durationMs, Math.round(elapsed * 1000));
       }
       const hasDur = durationMs > 0 ? Math.round(durationMs / 1000) : 0;
       const bgKey = `${isBarActive}|${isPlayingNow}|${ayahLabel}|${reciterName}|${rateNow}|${hasDur}`;
@@ -1476,9 +1554,12 @@ export const audioPlayer = {
     this.playbackRate = parsed;
 
     // Seamlessly switch between 1x Gapless WebAudio Engine and pitch-preserved HTMLAudioElement stream!
-    if (this.isPlaying && this.currentAyah && (this._isWebAudioMode !== isNowNormal || wasNormal !== isNowNormal)) {
-      this.playFullSurah(this.surahNumber, false, this.currentAyah.numberInSurah);
-      return;
+    if (this.currentAyah && (this._isWebAudioMode !== isNowNormal || wasNormal !== isNowNormal)) {
+      if (this.isPlaying) {
+        this.playFullSurah(this.surahNumber, false, this.currentAyah.numberInSurah);
+        return;
+      }
+      this._stopAudio();
     }
 
     if (this.activeAudio) {
@@ -1493,6 +1574,7 @@ export const audioPlayer = {
   setRepeat(count) {
     this.ayahRepeatCount = parseInt(count || 1, 10) || 1;
     this.currentAyahPlayCount = 0;
+    this._waChainGen++;
     if (this._isWebAudioMode && this.isPlaying && this.currentAyah) {
       while (this._waNodes.length > 1) {
         const extra = this._waNodes.pop();
@@ -1521,6 +1603,7 @@ export const audioPlayer = {
     if (rangeEnd !== undefined) {
       this.endAyahNum = rangeEnd ? parseInt(rangeEnd, 10) : null;
     }
+    this._waChainGen++;
     if (this._isWebAudioMode && this.isPlaying) {
       while (this._waNodes.length > 1) {
         const extra = this._waNodes.pop();
@@ -1555,6 +1638,7 @@ export const audioPlayer = {
     this.endAyahNum = null;
     this.ayahRepeatCount = 1;
     this.currentAyahPlayCount = 0;
+    this._waChainGen++;
     if (this._isWebAudioMode && this.isPlaying) {
       while (this._waNodes.length > 1) {
         const extra = this._waNodes.pop();

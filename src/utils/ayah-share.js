@@ -78,13 +78,24 @@ export async function renderAyahCardDataUrl({
 
   const cleanText = cleanUthmaniDisplayText(String(text || '').trim());
   const len = cleanText.length;
-  const fontSize = len > 320 ? 38 : len > 200 ? 44 : len > 110 ? 52 : 60;
-  const lineHeight = Math.round(fontSize * 1.92);
+  let fontSize = len > 320 ? 38 : len > 200 ? 44 : len > 110 ? 52 : 60;
+  let lineHeight = Math.round(fontSize * 1.92);
+
+  if (typeof document !== 'undefined' && document.fonts?.load) {
+    try {
+      await Promise.allSettled([
+        document.fonts.load(`400 ${fontSize}px "Amiri Quran"`, 'بِسْمِ'),
+        document.fonts.load('700 32px "Amiri"', 'سورة'),
+        document.fonts.load('700 50px "Aref Ruqaa"', 'دِينٌ'),
+        document.fonts.ready,
+      ]);
+    } catch {}
+  }
 
   const measureCanvas = document.createElement('canvas');
   const mCtx = measureCanvas.getContext('2d');
   mCtx.font = `400 ${fontSize}px "Amiri Quran", "Amiri", Georgia, serif`;
-  const lines = wrapArabicLines(mCtx, cleanText, maxTextW);
+  let lines = wrapArabicLines(mCtx, cleanText, maxTextW);
 
   const cleanTafsir = String(tafsirText || '').trim();
   const tafsirFontSize = cleanTafsir.length > 360 ? 27 : 30;
@@ -95,12 +106,45 @@ export async function renderAyahCardDataUrl({
     tafsirLines = wrapArabicLines(mCtx, cleanTafsir, maxTextW - 16);
   }
 
-  const textBlockH = lines.length * lineHeight;
-  const tafsirGapH = tafsirLines.length > 0 ? 78 : 0;
-  const tafsirSourceH = tafsirLines.length > 0 && tafsirSource ? 46 : 0;
-  const tafsirBlockH = tafsirLines.length * tafsirLineHeight;
-  const totalContentH = textBlockH + tafsirGapH + tafsirSourceH + tafsirBlockH;
+  const MAX_CONTENT_H = 3400 - 560; // 2840px
+  const computeHeights = () => {
+    const textBlockH = lines.length * lineHeight;
+    const tafsirGapH = tafsirLines.length > 0 ? 78 : 0;
+    const tafsirSourceH = tafsirLines.length > 0 && tafsirSource ? 46 : 0;
+    const tafsirBlockH = tafsirLines.length * tafsirLineHeight;
+    return {
+      textBlockH,
+      tafsirGapH,
+      tafsirSourceH,
+      tafsirBlockH,
+      totalContentH: textBlockH + tafsirGapH + tafsirSourceH + tafsirBlockH,
+    };
+  };
 
+  let heights = computeHeights();
+  while (heights.totalContentH > MAX_CONTENT_H && fontSize > 28) {
+    fontSize -= 4;
+    lineHeight = Math.round(fontSize * 1.84);
+    mCtx.font = `400 ${fontSize}px "Amiri Quran", "Amiri", Georgia, serif`;
+    lines = wrapArabicLines(mCtx, cleanText, maxTextW);
+    heights = computeHeights();
+  }
+  if (heights.totalContentH > MAX_CONTENT_H && tafsirLines.length > 0) {
+    const availForTafsir = Math.max(
+      0,
+      MAX_CONTENT_H - heights.textBlockH - heights.tafsirGapH - heights.tafsirSourceH
+    );
+    const maxTafsirLines = Math.floor(availForTafsir / tafsirLineHeight);
+    if (maxTafsirLines <= 0) {
+      tafsirLines = [];
+    } else if (tafsirLines.length > maxTafsirLines) {
+      tafsirLines = tafsirLines.slice(0, maxTafsirLines);
+      tafsirLines[maxTafsirLines - 1] = `${tafsirLines[maxTafsirLines - 1]}…`;
+    }
+    heights = computeHeights();
+  }
+
+  const { textBlockH, totalContentH } = heights;
   const H = Math.max(1220, Math.min(3400, totalContentH + 560));
 
   const canvas = document.createElement('canvas');
@@ -132,6 +176,7 @@ export async function renderAyahCardDataUrl({
   const refLine = isAr
     ? `${surahName}  •  الآية ${formatNum(ayahNum)}`
     : `${surahName}  •  Ayah ${ayahNum}`;
+  ctx.direction = isAr ? 'rtl' : 'ltr';
   ctx.font = '700 32px "Amiri", "Cairo", serif';
   ctx.fillStyle = pal.accent;
   ctx.fillText(refLine, W / 2, 192);
@@ -172,6 +217,7 @@ export async function renderAyahCardDataUrl({
 
     let curY = divY + 46;
     if (tafsirSource) {
+      ctx.direction = isAr ? 'rtl' : 'ltr';
       ctx.font = '700 26px "Amiri", "Cairo", serif';
       ctx.fillStyle = pal.accent;
       ctx.fillText(tafsirSource, W / 2, curY);
@@ -194,6 +240,7 @@ export async function renderAyahCardDataUrl({
   ctx.lineTo(W / 2 + 90, H - 188);
   ctx.stroke();
 
+  ctx.direction = 'rtl';
   ctx.font = '700 50px "Aref Ruqaa", "Amiri", serif';
   ctx.fillStyle = pal.accent;
   ctx.fillText('دِينٌ', W / 2, H - 126);
@@ -222,9 +269,11 @@ export async function shareAyahAsCard({ text, surahName, surahNum, ayahNum, them
     theme,
   });
   const base64 = dataUrl.split(',')[1] || '';
+  const cleanVerse = cleanUthmaniDisplayText(String(text || '').trim());
+  const numStr = lang === 'ar' ? formatNum(ayahNum) : String(ayahNum);
   const caption = tafsirText
-    ? `﴿ ${text} ﴾\n— ${surahName} (${ayahNum})\n\n${tafsirSource ? `${tafsirSource}:\n` : ''}${tafsirText}`
-    : `﴿ ${text} ﴾\n— ${surahName} (${ayahNum})`;
+    ? `﴿ ${cleanVerse} ﴾\n— ${surahName} (${numStr})\n\n${tafsirSource ? `${tafsirSource}:\n` : ''}${tafsirText}`
+    : `﴿ ${cleanVerse} ﴾\n— ${surahName} (${numStr})`;
 
   if (Capacitor.isNativePlatform() && Capacitor?.Plugins?.DeenSystem?.shareImage) {
     await Capacitor.Plugins.DeenSystem.shareImage({
@@ -244,8 +293,8 @@ export async function shareAyahAsCard({ text, surahName, surahNum, ayahNum, them
       await navigator.share({ files: [file], text: caption });
       return true;
     }
-  } catch {
-    // Fallback to direct download
+  } catch (err) {
+    if (err && err.name === 'AbortError') return false;
   }
 
   const a = document.createElement('a');

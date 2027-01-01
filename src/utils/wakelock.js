@@ -5,20 +5,27 @@
 let wakeLock = null;
 let wantWakeLock = false;
 let listenerAttached = false;
+let acquiringPromise = null;
 
 async function acquireInternal() {
   if (!wantWakeLock || typeof navigator === 'undefined' || !('wakeLock' in navigator)) return;
-  try {
-    if (wakeLock && !wakeLock.released) return;
-    const sentinel = await navigator.wakeLock.request('screen');
-    if (!wantWakeLock) {
-      sentinel.release().catch(() => {});
-      return;
+  if (wakeLock && !wakeLock.released) return;
+  if (acquiringPromise) return acquiringPromise;
+  acquiringPromise = (async () => {
+    try {
+      const sentinel = await navigator.wakeLock.request('screen');
+      if (!wantWakeLock || (wakeLock && !wakeLock.released)) {
+        sentinel.release().catch(() => {});
+        return;
+      }
+      wakeLock = sentinel;
+    } catch {
+      // Gracefully ignore when unsupported or battery saver blocks WakeLock
+    } finally {
+      acquiringPromise = null;
     }
-    wakeLock = sentinel;
-  } catch {
-    // Gracefully ignore when unsupported or battery saver blocks WakeLock
-  }
+  })();
+  return acquiringPromise;
 }
 
 function handleVisibilityChange() {

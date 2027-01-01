@@ -44,8 +44,10 @@ export function normalizeArabicWords(text) {
   if (!text) return '';
   return String(text)
     .replace(/\u0648\u0670/g, 'ا') // Waw + dagger alef (e.g. صلوة -> صلاة)
-    .replace(/\u0649\u0670/g, '\u064A') // Alef maksura + dagger alef (e.g. علىٰ / إلىٰ / الأعلىٰ / الضحىٰ -> ي)
-    .replace(/[\u064B-\u065F\u0656-\u065E\u06D6-\u06ED\u0670\u0640\u06DF\u06E0\u06E5\u06E6]/g, '') // Diacritics, Quranic marks, tatweel, small alef/waw/yeh
+    .replace(/\u0649\u0670(?=[\u064B-\u065F\u06D6-\u06ED]*[\u0621-\u064A])/g, 'ا') // Medial ىٰ (e.g. وَءَاتَىٰكُم -> واتاكم)
+    .replace(/\u0649\u0670/g, '\u064A') // Final ىٰ (e.g. علىٰ / إلىٰ / الأعلىٰ / الضحىٰ -> ي)
+    .replace(/[\u06E6\u06E7]/g, '\u064A') // Small yeh (e.g. إِبْرَٰهِۦمَ / إِبْرَٰهِۧمُ -> ابراهيم)
+    .replace(/[\u064B-\u065F\u0656-\u065E\u06D6-\u06ED\u0670\u0640\u06DF\u06E0\u06E5]/g, '') // Diacritics, Quranic marks, tatweel, small alef/waw
     .replace(/[\u0623\u0625\u0622\u0671]/g, '\u0627') // Alef forms + Alef wasla -> ا
     .replace(/\u0621(?=\u0627)/g, '') // Uthmani ءا / ءأ (e.g. ءامنوا -> امنوا, ءأنذرتهم -> انذرتهم)
     .replace(/\u0629/g, '\u0647') // Teh marbuta -> ه
@@ -93,6 +95,7 @@ export function normalizeArabicForMatching(text) {
  */
 export function stripBismillah(text) {
   if (!text) return '';
+  const src = String(text).trimStart();
   const exactStrings = [
     'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ ',
     'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ',
@@ -101,31 +104,31 @@ export function stripBismillah(text) {
   ];
 
   for (const str of exactStrings) {
-    if (text.startsWith(str)) {
-      return text.substring(str.length).trim();
+    if (src.startsWith(str)) {
+      return src.substring(str.length).trim();
     }
   }
 
   const diacritics = /[\u064B-\u065F\u0670\u0640\u06D6-\u06ED]/;
-  const clean = text.replace(/[\u064B-\u065F\u0670\u0640\u06D6-\u06ED]/g, '');
-  const normalized = clean.replace(/[\u0671\u0622\u0623\u0625]/g, 'ا').replace(/ى/g, 'ي');
+  const clean = src.replace(/[\u064B-\u065F\u0670\u0640\u06D6-\u06ED]/g, '');
+  const normalized = clean.replace(/[\u0671\u0622\u0623\u0625]/g, 'ا').replace(/[\u0649\u06CC]/g, 'ي');
 
   if (normalized.startsWith('بسم الله الرحمن الرحيم')) {
     let nonDiacriticCount = 0;
     let originalIndex = 0;
-    while (nonDiacriticCount < 22 && originalIndex < text.length) {
-      if (!diacritics.test(text[originalIndex])) {
+    while (nonDiacriticCount < 22 && originalIndex < src.length) {
+      if (!diacritics.test(src[originalIndex])) {
         nonDiacriticCount++;
       }
       originalIndex++;
     }
     // Skip any trailing diacritics attached to the final 'م' (e.g. kasrah \u0650)
-    while (originalIndex < text.length && diacritics.test(text[originalIndex])) {
+    while (originalIndex < src.length && diacritics.test(src[originalIndex])) {
       originalIndex++;
     }
-    return text.substring(originalIndex).trim();
+    return src.substring(originalIndex).trim();
   }
-  return text;
+  return src;
 }
 
 /**

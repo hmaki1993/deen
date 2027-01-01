@@ -224,7 +224,7 @@ export const PROPHETS_INDEX = [
     summaryAr: 'ذو النون، نادى في الظلمات لا إله إلا أنت سبحانك إني كنت من الظالمين',
     summaryEn: 'Companion of the whale who called from the depths of darkness and was saved',
     ululAzm: false,
-    audioIds: [19, 39],
+    audioIds: [19],
   },
   {
     id: 'zakariyya',
@@ -796,27 +796,36 @@ export async function resolveAudioPlaySrc(episode) {
 
 // ─── Quran Reference Link Parser ────────────────────────────────
 let normalizedSurahMap = null;
+let normalizedBareSurahMap = null;
 function getSurahLookup() {
-  if (normalizedSurahMap) return normalizedSurahMap;
-  normalizedSurahMap = new Map();
-  for (const s of SURAH_META_LIST) {
-    const clean = normalizeArabicWords(s.name).replace(/^سورة\s+/, '').trim();
-    normalizedSurahMap.set(clean, s);
+  if (normalizedSurahMap && normalizedBareSurahMap) {
+    return { map: normalizedSurahMap, bareMap: normalizedBareSurahMap };
   }
-  return normalizedSurahMap;
+  normalizedSurahMap = new Map();
+  normalizedBareSurahMap = new Map();
+  for (const s of SURAH_META_LIST) {
+    const clean = normalizeArabicWords(s.name).replace(/^سوره\s+/, '').trim();
+    normalizedSurahMap.set(clean, s);
+    const bare = clean.replace(/^ال/, '');
+    if (bare && !normalizedBareSurahMap.has(bare)) {
+      normalizedBareSurahMap.set(bare, s);
+    }
+  }
+  return { map: normalizedSurahMap, bareMap: normalizedBareSurahMap };
 }
 
 export function parseQuranRef(refStr) {
   const raw = String(refStr || '').trim();
   if (!raw) return { surah: null, ayah: null, label: '' };
-  const parts = raw.split(':');
-  if (parts.length >= 2) {
-    const surahPart = normalizeArabicWords(parts[0]).replace(/^سورة\s+/, '').trim();
-    const ayahMatch = parts[1].match(/\d+/);
-    const ayahNum = ayahMatch ? parseInt(ayahMatch[0], 10) : 1;
-    const map = getSurahLookup();
-    let match = map.get(surahPart);
-    if (!match) {
+  const m =
+    raw.match(/^(.+?)\s*[:：]\s*(\d+)/) ||
+    raw.match(/^(.+?)\s+(\d+)(?:\s*[-–]\s*\d+)?/);
+  if (m) {
+    const surahPart = normalizeArabicWords(m[1]).replace(/^سوره\s+/, '').trim();
+    const ayahNum = parseInt(m[2], 10) || 1;
+    const { map, bareMap } = getSurahLookup();
+    let match = map.get(surahPart) || bareMap.get(surahPart.replace(/^ال/, ''));
+    if (!match && surahPart.length >= 3) {
       for (const [k, v] of map.entries()) {
         if (k === surahPart || k.includes(surahPart) || surahPart.includes(k)) {
           match = v;
@@ -839,6 +848,7 @@ class StoryAudioPlayer {
     this.audio = null;
     this.episodes = [];
     this.currentIndex = -1;
+    this.sourceProphetId = null;
     this.isActive = false;
     this.isPlaying = false;
     this.isLoading = false;
@@ -850,6 +860,11 @@ class StoryAudioPlayer {
     this._playToken = 0;
     this._objectUrl = null;
     this._syncedDurationForEpisode = false;
+    if (typeof window !== 'undefined') {
+      window.addEventListener('deen:stop-story-audio', () => {
+        if (this.isActive) this.stop();
+      });
+    }
   }
 
   _revokeObjectUrl() {
@@ -1000,6 +1015,7 @@ class StoryAudioPlayer {
       isOffline: this.isOffline,
       episode: ep,
       currentIndex: this.currentIndex,
+      sourceProphetId: this.sourceProphetId,
       total: this.episodes.length,
       currentTime: this.currentTime,
       duration: this.duration,
@@ -1029,11 +1045,12 @@ class StoryAudioPlayer {
     }
   }
 
-  playList(episodes, startIndex = 0) {
+  playList(episodes, startIndex = 0, sourceProphetId = null) {
     if (!Array.isArray(episodes) || episodes.length === 0) return;
     const idx = Math.max(0, Math.min(episodes.length - 1, startIndex));
     const prevCurrent = this.episodes[this.currentIndex] || null;
     const target = episodes[idx];
+    if (sourceProphetId) this.sourceProphetId = sourceProphetId;
     if (this.isActive && prevCurrent && target && prevCurrent.id === target.id && this.audio?.src) {
       this.episodes = episodes;
       this.currentIndex = idx;
@@ -1148,6 +1165,7 @@ class StoryAudioPlayer {
     this.currentTime = 0;
     this.duration = 0;
     this.currentIndex = -1;
+    this.sourceProphetId = null;
     this._syncNativeBg(false);
     this._emit();
   }

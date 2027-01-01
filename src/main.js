@@ -10,7 +10,7 @@ import { renderHeader, initHeaderEvents } from './components/header.js';
 import { renderNavbar, updateNavbarActive } from './components/navbar.js';
 import { closeReciterModal } from './components/reciter-modal.js';
 import { getParentalLock, getBookmarks } from './utils/storage.js';
-import { initStartupLocationAndAdhanSync, getInstantCachedPrayerData } from './api/prayer.js';
+import { initStartupLocationAndAdhanSync, getInstantCachedPrayerData, syncPrayerNotificationsIfEnabled } from './api/prayer.js';
 import { maybeRunFirstLaunchPermissionsFlow } from './utils/startup-permissions.js';
 import { checkForAppUpdate } from './utils/app-updater.js';
 import { getSurahList } from './api/quran.js';
@@ -32,13 +32,39 @@ import { render as renderQibla, activate as activateQibla, deactivate as deactiv
 import { render as renderStoriesList, activate as activateStoriesList } from './pages/stories-list.js';
 
 let _mushafModPromise = null;
-const loadMushafReader = () => (_mushafModPromise ??= import('./pages/mushaf-reader.js'));
-let _quranReaderModPromise = null;
-const loadQuranReader = () => (_quranReaderModPromise ??= import('./pages/quran-reader.js'));
+const loadMushafReader = () =>
+  (_mushafModPromise ??= import('./pages/mushaf-reader.js').catch((err) => {
+    _mushafModPromise = null;
+    throw err;
+  }));
 let _azkarViewModPromise = null;
-const loadAzkarView = () => (_azkarViewModPromise ??= import('./pages/azkar-view.js'));
+const loadAzkarView = () =>
+  (_azkarViewModPromise ??= import('./pages/azkar-view.js').catch((err) => {
+    _azkarViewModPromise = null;
+    throw err;
+  }));
 let _storyViewModPromise = null;
-const loadStoryView = () => (_storyViewModPromise ??= import('./pages/story-view.js'));
+const loadStoryView = () =>
+  (_storyViewModPromise ??= import('./pages/story-view.js').catch((err) => {
+    _storyViewModPromise = null;
+    throw err;
+  }));
+
+let currentNavToken = 0;
+
+function renderChunkError(container, retryFn) {
+  if (!container) return;
+  const isAr = document.documentElement.lang !== 'en';
+  container.innerHTML = `
+    <div class="page fade-in">
+      <div class="error-state">
+        <p>${isAr ? 'تعذر تحميل الصفحة' : 'Failed to load page'}</p>
+        <button type="button" class="btn btn--primary" id="chunk-retry-btn">${isAr ? 'إعادة المحاولة' : 'Retry'}</button>
+      </div>
+    </div>
+  `;
+  container.querySelector('#chunk-retry-btn')?.addEventListener('click', retryFn);
+}
 
 function parseSurahId(raw) {
   const num = parseInt(raw, 10);
@@ -57,6 +83,14 @@ function parseAyahId(raw) {
  * Returns true if back was consumed internally; false lets Android minimize the app.
  */
 window.__deenHandleBack = function () {
+  // 0. Handle In-App Update sheet first (consume back if mandatory, dismiss if optional)
+  const updateBackdrop = document.getElementById('deen-update-backdrop');
+  if (updateBackdrop) {
+    const laterBtn = updateBackdrop.querySelector('#update-sheet-later');
+    if (laterBtn) laterBtn.click();
+    return true;
+  }
+
   // 1. Close open PIN modal
   const pinOverlay = document.getElementById('pin-modal-overlay');
   if (pinOverlay && pinOverlay.classList.contains('active')) {
@@ -207,41 +241,35 @@ function initApp() {
     cleanup: cleanupQuranList,
   });
 
+  const openMushafRoute = (container, surahId, ayahId = null, startInMemorize = false) => {
+    const token = ++currentNavToken;
+    loadMushafReader()
+      .then((mod) => {
+        if (token !== currentNavToken) return;
+        mod.render(container, surahId, ayahId, startInMemorize);
+        setCleanup(mod.cleanup);
+      })
+      .catch(() => {
+        if (token === currentNavToken) {
+          renderChunkError(container, () => openMushafRoute(container, surahId, ayahId, startInMemorize));
+        }
+      });
+  };
+
   route('/quran/:id', (container, params) => {
-    const expectedHash = window.location.hash;
-    loadQuranReader; // ensure bundler keeps reference
-    loadMushafReader().then((mod) => {
-      if ((window.location.hash || '#/') !== expectedHash) return;
-      mod.render(container, parseSurahId(params.id));
-      setCleanup(mod.cleanup);
-    });
+    openMushafRoute(container, parseSurahId(params.id));
   });
 
   route('/quran/:id/read', (container, params) => {
-    const expectedHash = window.location.hash;
-    loadQuranReader().then((mod) => {
-      if ((window.location.hash || '#/') !== expectedHash) return;
-      mod.render(container, parseSurahId(params.id));
-      setCleanup(mod.cleanup);
-    });
+    openMushafRoute(container, parseSurahId(params.id));
   });
 
   route('/quran/:id/memorize', (container, params) => {
-    const expectedHash = window.location.hash;
-    loadQuranReader().then((mod) => {
-      if ((window.location.hash || '#/') !== expectedHash) return;
-      mod.render(container, parseSurahId(params.id), null, true);
-      setCleanup(mod.cleanup);
-    });
+    openMushafRoute(container, parseSurahId(params.id), null, true);
   });
 
   route('/quran/:id/:ayah', (container, params) => {
-    const expectedHash = window.location.hash;
-    loadMushafReader().then((mod) => {
-      if ((window.location.hash || '#/') !== expectedHash) return;
-      mod.render(container, parseSurahId(params.id), parseAyahId(params.ayah));
-      setCleanup(mod.cleanup);
-    });
+    openMushafRoute(container, parseSurahId(params.id), parseAyahId(params.ayah));
   });
 
   route('/azkar', {
@@ -251,11 +279,20 @@ function initApp() {
   });
 
   route('/azkar/:category', (container, params) => {
-    const expectedHash = window.location.hash;
-    loadAzkarView().then((mod) => {
-      if ((window.location.hash || '#/') !== expectedHash) return;
-      mod.render(container, params.category);
-    });
+    const token = ++currentNavToken;
+    const cat = params.category;
+    const load = () => {
+      loadAzkarView()
+        .then((mod) => {
+          if (token !== currentNavToken) return;
+          mod.render(container, cat);
+          setCleanup(mod.cleanup);
+        })
+        .catch(() => {
+          if (token === currentNavToken) renderChunkError(container, load);
+        });
+    };
+    load();
   });
 
   route('/stories', {
@@ -265,12 +302,20 @@ function initApp() {
   });
 
   route('/stories/:id', (container, params) => {
-    const expectedHash = window.location.hash;
-    loadStoryView().then((mod) => {
-      if ((window.location.hash || '#/') !== expectedHash) return;
-      mod.render(container, params.id);
-      setCleanup(mod.cleanup);
-    });
+    const token = ++currentNavToken;
+    const storyId = params.id;
+    const load = () => {
+      loadStoryView()
+        .then((mod) => {
+          if (token !== currentNavToken) return;
+          mod.render(container, storyId);
+          setCleanup(mod.cleanup);
+        })
+        .catch(() => {
+          if (token === currentNavToken) renderChunkError(container, load);
+        });
+    };
+    load();
   });
 
   route('/tasbeeh', {
@@ -303,11 +348,22 @@ function initApp() {
     window.location.hash = `#/quran/${parentalLock.surahNumber}`;
   } else if (
     typeof window.__deenPendingRoute === 'string' &&
-    /^#\/(tasbeeh|prayer|qibla|quran(\/\d+(\/\d+)?)?|azkar(\/(morning|evening|my-duas))?)$/.test(window.__deenPendingRoute)
+    /^#\/(tasbeeh|prayer|qibla|stories(\/[^/]+)?|quran(\/\d+(\/\d+)?)?|azkar(\/(morning|evening|my-duas))?)$/.test(window.__deenPendingRoute)
   ) {
     const nextRoute = window.__deenPendingRoute;
     window.__deenPendingRoute = null;
     window.location.hash = nextRoute;
+  } else {
+    try {
+      window.Capacitor?.Plugins?.DeenSystem?.consumePendingRoute?.()
+        ?.then?.((res) => {
+          const r = String(res?.route || '');
+          if (r && /^#\/(tasbeeh|prayer|qibla|stories(\/[^/]+)?|quran(\/\d+(\/\d+)?)?|azkar(\/(morning|evening|my-duas))?)$/.test(r)) {
+            window.location.hash = r;
+          }
+        })
+        ?.catch?.(() => {});
+    } catch {}
   }
 
   initRouter(pageContainer);
@@ -319,7 +375,12 @@ function initApp() {
       if (!action) return;
       const storyActive = Boolean(storyAudioPlayer?.isActive);
       const quranActive = Boolean(audioPlayer?.currentAyah || audioPlayer?.isSurahMode);
-      if (storyActive) {
+      const useStory = storyAudioPlayer?.isPlaying
+        ? true
+        : audioPlayer?.isPlaying
+          ? false
+          : storyActive && !quranActive;
+      if (useStory) {
         if (action === 'play') {
           if (!storyAudioPlayer.isPlaying) storyAudioPlayer.toggle();
         } else if (action === 'pause') {
@@ -400,6 +461,7 @@ function initApp() {
     invalidateTabCache();
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     prewarmTabs(['/', '/quran', '/tasbeeh', '/azkar', '/prayer', '/qibla']);
+    syncPrayerNotificationsIfEnabled().catch(() => {});
   });
 
   // Lightweight active tab toggle (zero DOM rebuild on route change!)

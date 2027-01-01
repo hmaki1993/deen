@@ -94,6 +94,12 @@ export async function getQuranCache(key) {
   if (!db) return null;
 
   return new Promise((resolve) => {
+    let settled = false;
+    const done = (val) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
     try {
       const tx = db.transaction(STORE_NAME, 'readonly');
       const store = tx.objectStore(STORE_NAME);
@@ -103,11 +109,13 @@ export async function getQuranCache(key) {
         if (result !== null) {
           setMemory(key, result);
         }
-        resolve(result);
+        done(result);
       };
-      req.onerror = () => resolve(null);
+      req.onerror = () => done(null);
+      tx.onerror = () => done(null);
+      tx.onabort = () => done(null);
     } catch {
-      resolve(null);
+      done(null);
     }
   });
 }
@@ -151,6 +159,7 @@ export async function setQuranCacheBulk(entries) {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       const store = tx.objectStore(STORE_NAME);
       for (const [key, val] of entries) {
+        if (memoryCache.has(key)) setMemory(key, val);
         store.put(val, key);
       }
       tx.oncomplete = () => resolve(true);
@@ -171,6 +180,12 @@ export async function getAllCachedSurahs() {
   if (!db) return [];
 
   return new Promise((resolve) => {
+    let settled = false;
+    const done = (val) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
     try {
       const tx = db.transaction(STORE_NAME, 'readonly');
       const store = tx.objectStore(STORE_NAME);
@@ -186,12 +201,14 @@ export async function getAllCachedSurahs() {
           cursor.continue();
         } else {
           surahs.sort((a, b) => (a.number || 0) - (b.number || 0));
-          resolve(surahs);
+          done(surahs);
         }
       };
-      req.onerror = () => resolve([]);
+      req.onerror = () => done([]);
+      tx.onerror = () => done([]);
+      tx.onabort = () => done([]);
     } catch {
-      resolve([]);
+      done([]);
     }
   });
 }

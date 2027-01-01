@@ -139,6 +139,19 @@ public class TasbeehWidgetProvider extends AppWidgetProvider {
         super.onReceive(context, intent);
         if (context == null || intent == null) return;
         String action = intent.getAction();
+        // Only process system time/date broadcasts on the exported AppWidgetProvider;
+        // all custom ACTION_WIDGET_* intents are routed via non-exported TasbeehActionReceiver.
+        if (Intent.ACTION_TIME_CHANGED.equals(action)
+                || Intent.ACTION_TIMEZONE_CHANGED.equals(action)
+                || Intent.ACTION_DATE_CHANGED.equals(action)) {
+            PrayerTimesHelper.refreshLocationFromSystemIfMoved(context, () -> updateAllWidgets(context));
+            updateAllWidgets(context);
+        }
+    }
+
+    static void handleInternalAction(Context context, Intent intent) {
+        if (context == null || intent == null) return;
+        String action = intent.getAction();
 
         if (ACTION_WIDGET_TOGGLE.equals(action)) {
             TasbeehController.toggleMode(context, true);
@@ -399,7 +412,7 @@ public class TasbeehWidgetProvider extends AppWidgetProvider {
             palette.isLight ? Color.argb(40, 48, 32, 18) : Color.argb(36, 255, 255, 255)
         );
 
-        Intent toggleIntent = new Intent(context, TasbeehWidgetProvider.class);
+        Intent toggleIntent = new Intent(context, TasbeehActionReceiver.class);
         toggleIntent.setPackage(context.getPackageName());
         toggleIntent.setAction(ACTION_WIDGET_TOGGLE);
         views.setOnClickPendingIntent(
@@ -407,7 +420,7 @@ public class TasbeehWidgetProvider extends AppWidgetProvider {
             PendingIntent.getBroadcast(context, 78801, toggleIntent, piFlags)
         );
 
-        Intent prevIntent = new Intent(context, TasbeehWidgetProvider.class);
+        Intent prevIntent = new Intent(context, TasbeehActionReceiver.class);
         prevIntent.setPackage(context.getPackageName());
         prevIntent.setAction(ACTION_WIDGET_PREV_DHIKR);
         views.setOnClickPendingIntent(
@@ -415,7 +428,7 @@ public class TasbeehWidgetProvider extends AppWidgetProvider {
             PendingIntent.getBroadcast(context, 78802, prevIntent, piFlags)
         );
 
-        Intent nextIntent = new Intent(context, TasbeehWidgetProvider.class);
+        Intent nextIntent = new Intent(context, TasbeehActionReceiver.class);
         nextIntent.setPackage(context.getPackageName());
         nextIntent.setAction(ACTION_WIDGET_NEXT_DHIKR);
         PendingIntent nextPi = PendingIntent.getBroadcast(context, 78803, nextIntent, piFlags);
@@ -488,7 +501,7 @@ public class TasbeehWidgetProvider extends AppWidgetProvider {
             palette.isLight ? Color.argb(45, 48, 32, 18) : Color.argb(40, 226, 201, 146)
         );
 
-        Intent prevPageIntent = new Intent(context, TasbeehWidgetProvider.class);
+        Intent prevPageIntent = new Intent(context, TasbeehActionReceiver.class);
         prevPageIntent.setPackage(context.getPackageName());
         prevPageIntent.setAction(ACTION_WIDGET_MUSHAF_PREV);
         views.setOnClickPendingIntent(
@@ -496,7 +509,7 @@ public class TasbeehWidgetProvider extends AppWidgetProvider {
             PendingIntent.getBroadcast(context, 78833, prevPageIntent, piFlags)
         );
 
-        Intent nextPageIntent = new Intent(context, TasbeehWidgetProvider.class);
+        Intent nextPageIntent = new Intent(context, TasbeehActionReceiver.class);
         nextPageIntent.setPackage(context.getPackageName());
         nextPageIntent.setAction(ACTION_WIDGET_MUSHAF_NEXT);
         views.setOnClickPendingIntent(
@@ -504,7 +517,7 @@ public class TasbeehWidgetProvider extends AppWidgetProvider {
             PendingIntent.getBroadcast(context, 78834, nextPageIntent, piFlags)
         );
 
-        Intent bmToggleIntent = new Intent(context, TasbeehWidgetProvider.class);
+        Intent bmToggleIntent = new Intent(context, TasbeehActionReceiver.class);
         bmToggleIntent.setPackage(context.getPackageName());
         bmToggleIntent.setAction(ACTION_WIDGET_MUSHAF_TOGGLE_BM);
         views.setOnClickPendingIntent(
@@ -529,7 +542,7 @@ public class TasbeehWidgetProvider extends AppWidgetProvider {
         // Always start every newly opened or flipped Mushaf page cleanly from the very top!
         views.setScrollPosition(R.id.widget_mushaf_listview, 0);
 
-        Intent itemClickTemplate = new Intent(context, TasbeehWidgetProvider.class);
+        Intent itemClickTemplate = new Intent(context, TasbeehActionReceiver.class);
         itemClickTemplate.setPackage(context.getPackageName());
         itemClickTemplate.setAction(ACTION_WIDGET_MUSHAF_ITEM_CLICK);
         int mutFlags = PendingIntent.FLAG_UPDATE_CURRENT
@@ -573,7 +586,7 @@ public class TasbeehWidgetProvider extends AppWidgetProvider {
             views.setInt(iconIds[i], "setColorFilter", isActive ? palette.accent : inactiveIconColor);
             views.setInt(iconIds[i], "setImageAlpha", isActive ? 255 : inactiveIconAlpha);
 
-            Intent tabIntent = new Intent(context, TasbeehWidgetProvider.class);
+            Intent tabIntent = new Intent(context, TasbeehActionReceiver.class);
             tabIntent.setPackage(context.getPackageName());
             tabIntent.setAction(ACTION_WIDGET_SET_TAB);
             tabIntent.setData(android.net.Uri.parse("deen-tab://slot/" + i));
@@ -605,34 +618,32 @@ public class TasbeehWidgetProvider extends AppWidgetProvider {
         views.setTextColor(R.id.widget_azkar_btn_evening, !isMorning ? palette.accent : palette.inkSecondary);
         views.setTextColor(R.id.widget_azkar_reset, palette.accent);
 
-        Intent morningIntent = new Intent(context, TasbeehWidgetProvider.class);
+        Intent morningIntent = new Intent(context, TasbeehActionReceiver.class);
         morningIntent.setPackage(context.getPackageName());
         morningIntent.setAction(ACTION_WIDGET_AZKAR_CAT);
         morningIntent.setData(android.net.Uri.parse("deen-azkar-cat://morning"));
         morningIntent.putExtra(EXTRA_AZKAR_CAT, "morning");
         views.setOnClickPendingIntent(R.id.widget_azkar_btn_morning, PendingIntent.getBroadcast(context, 78860, morningIntent, piFlags));
 
-        Intent eveningIntent = new Intent(context, TasbeehWidgetProvider.class);
+        Intent eveningIntent = new Intent(context, TasbeehActionReceiver.class);
         eveningIntent.setPackage(context.getPackageName());
         eveningIntent.setAction(ACTION_WIDGET_AZKAR_CAT);
         eveningIntent.setData(android.net.Uri.parse("deen-azkar-cat://evening"));
         eveningIntent.putExtra(EXTRA_AZKAR_CAT, "evening");
         views.setOnClickPendingIntent(R.id.widget_azkar_btn_evening, PendingIntent.getBroadcast(context, 78861, eveningIntent, piFlags));
 
-        Intent resetIntent = new Intent(context, TasbeehWidgetProvider.class);
+        Intent resetIntent = new Intent(context, TasbeehActionReceiver.class);
         resetIntent.setPackage(context.getPackageName());
         resetIntent.setAction(ACTION_WIDGET_AZKAR_RESET);
         views.setOnClickPendingIntent(R.id.widget_azkar_reset, PendingIntent.getBroadcast(context, 78862, resetIntent, piFlags));
 
         Intent svcIntent = new Intent(context, AzkarWidgetService.class);
         svcIntent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
-        svcIntent.setData(android.net.Uri.parse(
-            "deen-azkar://widget/" + appWidgetId + "/" + cat + "/" + TasbeehStore.getWidgetClockStyle(context) + "/" + lang
-        ));
+        svcIntent.setData(android.net.Uri.parse("deen-azkar://widget/" + appWidgetId));
         views.setRemoteAdapter(R.id.widget_azkar_listview, svcIntent);
 
         // Mutable PendingIntent template so tapping ANY zikr card increments its counter right on the Home Screen!
-        Intent tapTemplate = new Intent(context, TasbeehWidgetProvider.class);
+        Intent tapTemplate = new Intent(context, TasbeehActionReceiver.class);
         tapTemplate.setPackage(context.getPackageName());
         tapTemplate.setAction(ACTION_WIDGET_AZKAR_TAP);
         int mutFlags = PendingIntent.FLAG_UPDATE_CURRENT
@@ -848,7 +859,7 @@ public class TasbeehWidgetProvider extends AppWidgetProvider {
             );
 
             if (trackable) {
-                Intent togglePrayerIntent = new Intent(context, TasbeehWidgetProvider.class);
+                Intent togglePrayerIntent = new Intent(context, TasbeehActionReceiver.class);
                 togglePrayerIntent.setPackage(context.getPackageName());
                 togglePrayerIntent.setAction(ACTION_WIDGET_TOGGLE_PRAYER);
                 togglePrayerIntent.setData(android.net.Uri.parse("deen-prayer-toggle://slot/" + i));
@@ -907,7 +918,8 @@ public class TasbeehWidgetProvider extends AppWidgetProvider {
         try {
             AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
             if (am == null) return;
-            Intent tickIntent = new Intent(context, TasbeehWidgetProvider.class);
+            Intent tickIntent = new Intent(context, TasbeehActionReceiver.class);
+            tickIntent.setPackage(context.getPackageName());
             tickIntent.setAction(ACTION_WIDGET_PRAYER_TICK);
             int piFlags = PendingIntent.FLAG_UPDATE_CURRENT
                 | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
@@ -927,7 +939,7 @@ public class TasbeehWidgetProvider extends AppWidgetProvider {
         try {
             AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
             if (am == null) return;
-            Intent intent = new Intent(context, TasbeehWidgetProvider.class);
+            Intent intent = new Intent(context, TasbeehActionReceiver.class);
             intent.setPackage(context.getPackageName());
             intent.setAction(ACTION_WIDGET_AUTO_HOME);
             int piFlags = PendingIntent.FLAG_UPDATE_CURRENT
@@ -944,7 +956,7 @@ public class TasbeehWidgetProvider extends AppWidgetProvider {
         try {
             AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
             if (am == null) return;
-            Intent intent = new Intent(context, TasbeehWidgetProvider.class);
+            Intent intent = new Intent(context, TasbeehActionReceiver.class);
             intent.setPackage(context.getPackageName());
             intent.setAction(ACTION_WIDGET_AUTO_HOME);
             int piFlags = PendingIntent.FLAG_NO_CREATE
@@ -963,7 +975,8 @@ public class TasbeehWidgetProvider extends AppWidgetProvider {
         try {
             AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
             if (am == null) return;
-            Intent tickIntent = new Intent(context, TasbeehWidgetProvider.class);
+            Intent tickIntent = new Intent(context, TasbeehActionReceiver.class);
+            tickIntent.setPackage(context.getPackageName());
             tickIntent.setAction(ACTION_WIDGET_PRAYER_TICK);
             int piFlags = PendingIntent.FLAG_NO_CREATE
                 | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
@@ -992,7 +1005,7 @@ public class TasbeehWidgetProvider extends AppWidgetProvider {
         int month = TasbeehStore.getWidgetCalMonth(context);
         String selectedDateKey = TasbeehStore.getWidgetSelectedDate(context);
 
-        Intent prevMonthIntent = new Intent(context, TasbeehWidgetProvider.class);
+        Intent prevMonthIntent = new Intent(context, TasbeehActionReceiver.class);
         prevMonthIntent.setPackage(context.getPackageName());
         prevMonthIntent.setAction(ACTION_WIDGET_PREV_MONTH);
         views.setOnClickPendingIntent(
@@ -1000,7 +1013,7 @@ public class TasbeehWidgetProvider extends AppWidgetProvider {
             PendingIntent.getBroadcast(context, 78810, prevMonthIntent, piFlags)
         );
 
-        Intent nextMonthIntent = new Intent(context, TasbeehWidgetProvider.class);
+        Intent nextMonthIntent = new Intent(context, TasbeehActionReceiver.class);
         nextMonthIntent.setPackage(context.getPackageName());
         nextMonthIntent.setAction(ACTION_WIDGET_NEXT_MONTH);
         views.setOnClickPendingIntent(
@@ -1008,7 +1021,7 @@ public class TasbeehWidgetProvider extends AppWidgetProvider {
             PendingIntent.getBroadcast(context, 78811, nextMonthIntent, piFlags)
         );
 
-        Intent todayIntent = new Intent(context, TasbeehWidgetProvider.class);
+        Intent todayIntent = new Intent(context, TasbeehActionReceiver.class);
         todayIntent.setPackage(context.getPackageName());
         todayIntent.setAction(ACTION_WIDGET_TODAY);
         PendingIntent todayPi = PendingIntent.getBroadcast(context, 78812, todayIntent, piFlags);
@@ -1057,7 +1070,7 @@ public class TasbeehWidgetProvider extends AppWidgetProvider {
             CharSequence cellLabel = buildCellLabel(dayNum, dayTotal, isSelected || isToday, palette);
             views.setTextViewText(cellId, cellLabel);
 
-            Intent dayIntent = new Intent(context, TasbeehWidgetProvider.class);
+            Intent dayIntent = new Intent(context, TasbeehActionReceiver.class);
             dayIntent.setPackage(context.getPackageName());
             dayIntent.setAction(ACTION_WIDGET_SELECT_DAY);
             dayIntent.setData(android.net.Uri.parse("deen-cal-day://" + dateKey));

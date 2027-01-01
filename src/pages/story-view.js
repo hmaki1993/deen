@@ -93,6 +93,7 @@ export async function render(container, storyId) {
         <div class="story-hero-card__meta" id="story-hero-meta">
           <span>${isAr ? `النبي رقم ${formatNum(meta.order)}` : `Prophet #${meta.order}`}</span>
           ${meta.ululAzm ? `<span>•</span><span class="story-hero-card__ulul">${isAr ? 'من أولي العزم' : 'Ulul Azm'}</span>` : ''}
+          ${!hasAudio ? `<span>•</span><span>${isAr ? 'قراءة فقط' : 'Text only'}</span>` : ''}
         </div>
         <h1 class="story-hero-card__title">${escapeHtml(isAr ? meta.nameAr : meta.nameEn)}</h1>
         <p class="story-hero-card__summary">${escapeHtml(isAr ? meta.summaryAr : meta.summaryEn)}</p>
@@ -215,7 +216,11 @@ export async function render(container, storyId) {
         ${matchingEpisodes
           .map((ep, eIdx) => {
             const on = ep.id === activeId;
-            const sh = ep.sheikh === 'طارق السويدان' ? 'د. طارق السويدان' : `الشيخ ${ep.sheikh}`;
+            const sh = ep.sheikh === 'طارق السويدان'
+              ? (isAr ? 'د. طارق السويدان' : 'Dr. Tareq Al-Suwaidan')
+              : (ep.sheikh === 'نبيل العوضي'
+                ? (isAr ? 'الشيخ نبيل العوضي' : 'Sheikh Nabil Al-Awadi')
+                : ep.sheikh);
             const saved = isAudioDownloaded(ep.id);
             const prog = getAudioDownloadProgress(ep.id);
             const isConfirm = confirmEpKey === `ep:${ep.id}`;
@@ -294,7 +299,7 @@ export async function render(container, storyId) {
     const playTarget = e.target.closest('[data-play-ep-idx]');
     if (!playTarget) return;
     const eIdx = parseInt(playTarget.dataset.playEpIdx, 10) || 0;
-    storyAudioPlayer.playList(matchingEpisodes, eIdx);
+    storyAudioPlayer.playList(matchingEpisodes, eIdx, meta.id);
   });
 
   unsubMp3 = storyAudioPlayer.subscribe(() => renderSheikhStrip());
@@ -348,6 +353,13 @@ export async function render(container, storyId) {
             </div>`
           : '';
 
+        const hadiths = Array.isArray(ch.hadithReferences) ? ch.hadithReferences : [];
+        const hadithsHtml = hadiths.length
+          ? `<div class="story-chapter__refs">
+              ${hadiths.map((h) => `<span class="story-ref-pill story-ref-pill--static">${escapeHtml(String(h))}</span>`).join('')}
+            </div>`
+          : '';
+
         const lessonsHtml = lessons.length
           ? `<ul class="story-chapter__lessons">${lessons.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`
           : '';
@@ -359,6 +371,7 @@ export async function render(container, storyId) {
             </div>
             <p class="story-chapter__body">${escapeHtml(body)}</p>
             ${refsHtml}
+            ${hadithsHtml}
             ${lessonsHtml}
           </section>
         `;

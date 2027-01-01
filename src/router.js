@@ -93,7 +93,7 @@ function mountTabPane(path, def, activateNow) {
 function deactivateCurrentView() {
   if (activeTabPath && tabPanes.has(activeTabPath)) {
     const prev = tabPanes.get(activeTabPath);
-    prev.scrollY = window.scrollY || 0;
+    prev.scrollY = rootContainerEl ? rootContainerEl.scrollTop || 0 : 0;
     prev.pane.classList.remove('is-active');
     if (typeof prev.def.onDeactivate === 'function') {
       try {
@@ -206,8 +206,8 @@ export function initRouter(container) {
       const rec = mountTabPane(path, entry, true);
       activeTabPath = path;
       const targetScroll = rec ? rec.scrollY || 0 : 0;
-      if (window.scrollY !== targetScroll || window.scrollX !== 0) {
-        window.scrollTo(0, targetScroll);
+      if (rootContainerEl && rootContainerEl.scrollTop !== targetScroll) {
+        rootContainerEl.scrollTo(0, targetScroll);
       }
       return;
     }
@@ -254,9 +254,9 @@ export function initRouter(container) {
     const currentHash = window.location.hash || '#/';
     if (currentHash !== targetHash) {
       runRouteNow(targetHash);
-    } else if (window.scrollY > 40) {
+    } else if (rootContainerEl && rootContainerEl.scrollTop > 40) {
       // Classic iOS tab bar behavior: tapping the active tab scrolls smoothly back to top
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      rootContainerEl.scrollTo({ top: 0, behavior: 'smooth' });
     }
   }, { passive: false });
 

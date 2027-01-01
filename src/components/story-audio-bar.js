@@ -93,7 +93,9 @@ export function initStoryAudioBar() {
     if (subEl) {
       const sheikhLbl = st.episode.sheikh === 'طارق السويدان'
         ? (isAr ? 'د. طارق السويدان' : 'Dr. Tareq Al-Suwaidan')
-        : (isAr ? `الشيخ ${st.episode.sheikh}` : st.episode.sheikh);
+        : (st.episode.sheikh === 'نبيل العوضي'
+          ? (isAr ? 'الشيخ نبيل العوضي' : 'Sheikh Nabil Al-Awadi')
+          : st.episode.sheikh);
       if (st.isLoading) {
         subEl.textContent = isAr ? 'جاري التحميل...' : 'Loading...';
       } else if (st.isOffline) {
@@ -120,7 +122,7 @@ export function initStoryAudioBar() {
   const bindEvents = () => {
     bar.querySelector('#global-story-mp3-open')?.addEventListener('click', () => {
       const st = storyAudioPlayer.getState();
-      const prophetId = getProphetIdForEpisode(st.episode);
+      const prophetId = st.sourceProphetId || getProphetIdForEpisode(st.episode);
       if (!prophetId) return;
       const targetHash = `#/stories/${prophetId}`;
       if (window.location.hash === targetHash) {

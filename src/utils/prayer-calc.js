@@ -124,7 +124,7 @@ export const HIJRI_MONTHS_EN = [
  */
 export function computeOfflineDateMeta(date = new Date()) {
   let day = '1';
-  let year = '1448';
+  let year = String(Math.floor((date.getFullYear() - 622) * (365.2425 / 354.3667)) + 1);
   let monthNum = 1;
 
   try {
@@ -188,57 +188,80 @@ const METHOD_ANGLES = {
 /**
  * Compute daily prayer schedule offline using the detected country's official calculation method
  * (defaults to Method 5 — Egyptian General Authority of Survey).
+ * Supports optional `tzOffsetHours` (e.g. 1 for BST) and evaluates local noon for DST safety.
  */
-export function computeOfflinePrayerData(latitude, longitude, date = new Date(), methodId = 5) {
-  const tzHours = -date.getTimezoneOffset() / 60;
-  const jd =
-    julianDate(date.getFullYear(), date.getMonth() + 1, date.getDate()) +
-    0.5 -
+export function computeOfflinePrayerData(latitude, longitude, date = new Date(), methodId = 5, tzOffsetHours = null) {
+  const noonDate = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12, 0, 0);
+  const tzHours = Number.isFinite(tzOffsetHours) ? tzOffsetHours : -noonDate.getTimezoneOffset() / 60;
+  const baseJd =
+    julianDate(noonDate.getFullYear(), noonDate.getMonth() + 1, noonDate.getDate()) -
     longitude / 360.0;
-  const { decl, eqt } = sunPosition(jd);
 
-  const midDay = fixHour(12.0 + tzHours - longitude / 15.0 - eqt);
+  // Clamp extreme polar latitudes to ±48.5° for astronomical twilight angle stability
+  const safeLat = Math.max(-48.5, Math.min(48.5, latitude));
 
-  const hourAngleForAltitudeRaw = (altDeg) => {
-    const num = dsin(altDeg) - dsin(latitude) * dsin(decl);
-    const den = dcos(latitude) * dcos(decl);
+  const calcMidDay = (j) => {
+    const { eqt } = sunPosition(j);
+    return fixHour(12.0 + tzHours - longitude / 15.0 - eqt);
+  };
+
+  const hourAngleForAltitudeRaw = (altDeg, j) => {
+    const { decl } = sunPosition(j);
+    const num = dsin(altDeg) - dsin(safeLat) * dsin(decl);
+    const den = dcos(safeLat) * dcos(decl);
     if (Math.abs(den) < 1e-6) return NaN;
     const ratio = num / den;
     if (ratio < -1 || ratio > 1) return NaN;
     return darccos(ratio) / 15.0;
   };
 
-  const hourAngleForAltitude = (altDeg) => {
-    const num = dsin(altDeg) - dsin(latitude) * dsin(decl);
-    const den = dcos(latitude) * dcos(decl);
+  const hourAngleForAltitude = (altDeg, j) => {
+    const { decl } = sunPosition(j);
+    const num = dsin(altDeg) - dsin(safeLat) * dsin(decl);
+    const den = dcos(safeLat) * dcos(decl);
     const ratio = Math.max(-1, Math.min(1, num / (den || 1e-6)));
     return darccos(ratio) / 15.0;
   };
 
   const cfg = METHOD_ANGLES[methodId] || METHOD_ANGLES[5];
-  const sunriseDiff = hourAngleForAltitude(-0.8333);
-  const sunriseTime = midDay - sunriseDiff;
-  const maghribTime = midDay + sunriseDiff;
+  const dateMeta = computeOfflineDateMeta(noonDate);
+  const isRamadan = dateMeta?.hijri?.month?.number === 9;
+  const effectiveIshaMin = methodId === 4 && isRamadan ? 120 : cfg.ishaMin;
+
+  // 2-pass iterative solar position per prayer for ~1-2 min equinox precision
+  const jdNoon = baseJd + 0.5;
+  const midDay = calcMidDay(jdNoon);
+
+  const sunriseEst = midDay - hourAngleForAltitude(-0.8333, jdNoon);
+  const sunriseTime = midDay - hourAngleForAltitude(-0.8333, baseJd + sunriseEst / 24.0);
+
+  const maghribEst = midDay + hourAngleForAltitude(-0.8333, jdNoon);
+  const maghribTime = midDay + hourAngleForAltitude(-0.8333, baseJd + maghribEst / 24.0);
+
   const nightDuration = fixHour(sunriseTime - maghribTime);
 
-  const fajrDiffRaw = hourAngleForAltitudeRaw(-cfg.fajr);
+  const fajrEst = midDay - (hourAngleForAltitudeRaw(-cfg.fajr, jdNoon) || 1.5);
+  const fajrDiffRaw = hourAngleForAltitudeRaw(-cfg.fajr, baseJd + fajrEst / 24.0);
   const fajrTime = Number.isNaN(fajrDiffRaw)
     ? sunriseTime - (cfg.fajr / 60.0) * nightDuration
     : midDay - fajrDiffRaw;
 
   let ishaTime;
-  if (cfg.ishaMin) {
-    ishaTime = maghribTime + cfg.ishaMin / 60;
+  if (effectiveIshaMin) {
+    ishaTime = maghribTime + effectiveIshaMin / 60;
   } else {
-    const ishaDiffRaw = hourAngleForAltitudeRaw(-cfg.isha);
+    const ishaEst = midDay + (hourAngleForAltitudeRaw(-cfg.isha, jdNoon) || 1.5);
+    const ishaDiffRaw = hourAngleForAltitudeRaw(-cfg.isha, baseJd + ishaEst / 24.0);
     ishaTime = Number.isNaN(ishaDiffRaw)
       ? maghribTime + (cfg.isha / 60.0) * nightDuration
       : midDay + ishaDiffRaw;
   }
 
   // Shafi'i / Standard Asr: shadow length = 1 + tan(|lat - decl|)
-  const asrAlt = darccot(1.0 + dtan(Math.abs(latitude - decl)));
-  const asrDiff = hourAngleForAltitude(asrAlt);
+  const asrJd = baseJd + (midDay + 3.5) / 24.0;
+  const { decl: asrDecl } = sunPosition(asrJd);
+  const asrAlt = darccot(1.0 + dtan(Math.abs(safeLat - asrDecl)));
+  const asrDiff = hourAngleForAltitude(asrAlt, asrJd);
 
   const timings = {
     Fajr: formatHoursToHHMM(fajrTime),
@@ -251,7 +274,7 @@ export function computeOfflinePrayerData(latitude, longitude, date = new Date(),
 
   return {
     timings,
-    date: computeOfflineDateMeta(date),
+    date: dateMeta,
     offline: true,
   };
 }
@@ -302,10 +325,10 @@ export function computeNaflTimes(timings) {
 /**
  * Detect Islamic Sunnah occasions & fasting days for any Gregorian date offline.
  */
-export function getSunnahOccasionForDate(date = new Date()) {
-  const meta = computeOfflineDateMeta(date);
-  const hDay = parseInt(meta?.hijri?.day, 10) || 1;
-  const hMonth = meta?.hijri?.month?.number || 1;
+export function getSunnahOccasionForDate(date = new Date(), overrideHijri = null) {
+  const meta = overrideHijri ? null : computeOfflineDateMeta(date);
+  const hDay = overrideHijri ? (parseInt(overrideHijri.day, 10) || 1) : (parseInt(meta?.hijri?.day, 10) || 1);
+  const hMonth = overrideHijri ? (parseInt(overrideHijri.month?.number || overrideHijri.month, 10) || 1) : (meta?.hijri?.month?.number || 1);
   const dow = date.getDay(); // 0=Sun..6=Sat
 
   if (hMonth === 12 && hDay === 9) {

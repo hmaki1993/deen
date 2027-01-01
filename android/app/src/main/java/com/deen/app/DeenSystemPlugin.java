@@ -3,11 +3,14 @@ package com.deen.app;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlarmManager;
+import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.content.pm.SigningInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -30,11 +33,15 @@ import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import java.io.BufferedInputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.security.MessageDigest;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -241,16 +248,22 @@ public class DeenSystemPlugin extends Plugin {
                 Intent svcIntent = new Intent(context, QuranAudioService.class);
                 if (active) {
                     // Mark active synchronously BEFORE startForegroundService so rapid screen-off won't pause WebView!
+                    QuranAudioService.markSessionActive(true);
                     QuranAudioService.markPlaybackActive(isPlaying);
-                    svcIntent.setAction(QuranAudioService.ACTION_START_OR_UPDATE);
-                    svcIntent.putExtra(QuranAudioService.EXTRA_TITLE, title);
-                    svcIntent.putExtra(QuranAudioService.EXTRA_SUBTITLE, subtitle);
-                    svcIntent.putExtra(QuranAudioService.EXTRA_IS_PLAYING, isPlaying);
-                    svcIntent.putExtra(QuranAudioService.EXTRA_DURATION_MS, durationMs);
-                    svcIntent.putExtra(QuranAudioService.EXTRA_POSITION_MS, positionMs);
-                    svcIntent.putExtra(QuranAudioService.EXTRA_RATE, rate);
-                    ContextCompat.startForegroundService(context, svcIntent);
+                    if (!isPlaying && !QuranAudioService.isServiceRunning()) {
+                        // Avoid calling startForegroundService from background when only pausing an unstarted service
+                    } else {
+                        svcIntent.setAction(QuranAudioService.ACTION_START_OR_UPDATE);
+                        svcIntent.putExtra(QuranAudioService.EXTRA_TITLE, title);
+                        svcIntent.putExtra(QuranAudioService.EXTRA_SUBTITLE, subtitle);
+                        svcIntent.putExtra(QuranAudioService.EXTRA_IS_PLAYING, isPlaying);
+                        svcIntent.putExtra(QuranAudioService.EXTRA_DURATION_MS, durationMs);
+                        svcIntent.putExtra(QuranAudioService.EXTRA_POSITION_MS, positionMs);
+                        svcIntent.putExtra(QuranAudioService.EXTRA_RATE, rate);
+                        ContextCompat.startForegroundService(context, svcIntent);
+                    }
                 } else {
+                    QuranAudioService.markSessionActive(false);
                     QuranAudioService.markPlaybackActive(false);
                     context.stopService(svcIntent);
                 }
@@ -298,6 +311,10 @@ public class DeenSystemPlugin extends Plugin {
         }
 
         PrayerAlarmReceiver.cancelAllSavedAlarms(context);
+
+        Boolean mainEnabled = call.getBoolean("mainEnabled");
+        JSObject mutedPrayers = call.getObject("mutedPrayers");
+        PrayerAlarmReceiver.saveSchedulePreferences(context, mainEnabled, mutedPrayers);
 
         JSArray alarms = call.getArray("alarms");
         AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
@@ -669,7 +686,7 @@ public class DeenSystemPlugin extends Plugin {
 
         final android.location.Location chosen = best;
         final Context appCtx = context.getApplicationContext();
-        new Thread(() -> {
+        geocodeExecutor.execute(() -> {
             String cityAr = "";
             String cityEn = "";
             try {
@@ -695,6 +712,7 @@ public class DeenSystemPlugin extends Plugin {
                 }
             } catch (Exception ignored) {
             }
+            if (getBridge() == null) return;
             JSObject ret = new JSObject();
             ret.put("found", true);
             ret.put("lat", chosen.getLatitude());
@@ -703,8 +721,11 @@ public class DeenSystemPlugin extends Plugin {
             ret.put("ageMs", Math.max(0L, System.currentTimeMillis() - chosen.getTime()));
             ret.put("cityAr", cityAr);
             ret.put("cityEn", cityEn);
-            call.resolve(ret);
-        }, "deen-native-geocode").start();
+            try {
+                call.resolve(ret);
+            } catch (Exception ignored) {
+            }
+        });
     }
 
     @PluginMethod
@@ -813,6 +834,10 @@ public class DeenSystemPlugin extends Plugin {
                 }
                 PrayerTimesHelper.savePerPrayerIqamah(context, arr);
             }
+            Boolean isManualCity = call.getBoolean("isManualCity");
+            if (isManualCity != null) {
+                PrayerTimesHelper.saveManualCityFlag(context, isManualCity);
+            }
             String dateKey = call.getString("dateKey", "");
             JSObject timings = call.getObject("timings");
             String fajr = timings != null ? timings.getString("Fajr", "") : "";
@@ -908,7 +933,12 @@ public class DeenSystemPlugin extends Plugin {
             String safeName = filename.replaceAll("[^a-zA-Z0-9._-]", "_");
             if (!safeName.endsWith(".png")) safeName = safeName + ".png";
             byte[] bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT);
-            java.io.File outFile = new java.io.File(context.getCacheDir(), safeName);
+            File shareDir = new File(context.getCacheDir(), "share");
+            if (!shareDir.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                shareDir.mkdirs();
+            }
+            java.io.File outFile = new java.io.File(shareDir, safeName);
             try (java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile)) {
                 fos.write(bytes);
                 fos.flush();
@@ -921,11 +951,13 @@ public class DeenSystemPlugin extends Plugin {
             Intent shareIntent = new Intent(Intent.ACTION_SEND);
             shareIntent.setType("image/png");
             shareIntent.putExtra(Intent.EXTRA_STREAM, uri);
+            shareIntent.setClipData(ClipData.newRawUri(null, uri));
             if (text != null && !text.isEmpty()) {
                 shareIntent.putExtra(Intent.EXTRA_TEXT, text);
             }
             shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             Intent chooser = Intent.createChooser(shareIntent, "مشاركة الآية");
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             if (activity != null) {
                 activity.runOnUiThread(() -> {
                     try {
@@ -968,11 +1000,128 @@ public class DeenSystemPlugin extends Plugin {
     }
 
     // ─── Offline Story Sheikh Audio Downloader (Direct HTTP, No CORS) ───
+    private final ExecutorService geocodeExecutor = Executors.newSingleThreadExecutor();
     private final ExecutorService storyDownloadExecutor = Executors.newFixedThreadPool(2);
     private final ConcurrentHashMap<Integer, AtomicBoolean> activeStoryDownloads = new ConcurrentHashMap<>();
     private final ExecutorService updateDownloadExecutor = Executors.newSingleThreadExecutor();
     private final AtomicBoolean updateDownloadCancelled = new AtomicBoolean(false);
     private volatile boolean updateDownloadRunning = false;
+
+    private static boolean isAllowedUpdateUrl(String rawUrl) {
+        if (rawUrl == null) return false;
+        try {
+            Uri uri = Uri.parse(rawUrl.trim());
+            if (!"https".equalsIgnoreCase(uri.getScheme())) return false;
+            String host = uri.getHost();
+            if (host == null) return false;
+            String h = host.toLowerCase(Locale.US);
+            return "github.com".equals(h)
+                || "objects.githubusercontent.com".equals(h)
+                || "release-assets.githubusercontent.com".equals(h);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static boolean isAllowedStoryAudioUrl(String rawUrl) {
+        if (rawUrl == null) return false;
+        try {
+            Uri uri = Uri.parse(rawUrl.trim());
+            if (!"https".equalsIgnoreCase(uri.getScheme())) return false;
+            String host = uri.getHost();
+            if (host == null) return false;
+            String h = host.toLowerCase(Locale.US);
+            return "archive.org".equals(h)
+                || h.endsWith(".archive.org")
+                || "suwaidan.com".equals(h)
+                || "www.suwaidan.com".equals(h);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static String bytesToHex(byte[] bytes) {
+        StringBuilder sb = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) {
+            sb.append(String.format(Locale.US, "%02x", b & 0xff));
+        }
+        return sb.toString();
+    }
+
+    private static Set<String> extractSigningCertDigests(PackageInfo info) {
+        Set<String> digests = new HashSet<>();
+        if (info == null) return digests;
+        try {
+            Signature[] sigs = null;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                SigningInfo si = info.signingInfo;
+                if (si != null) {
+                    sigs = si.hasMultipleSigners() ? si.getApkContentsSigners() : si.getSigningCertificateHistory();
+                }
+            } else {
+                //noinspection deprecation
+                sigs = info.signatures;
+            }
+            if (sigs != null) {
+                MessageDigest md = MessageDigest.getInstance("SHA-256");
+                for (Signature s : sigs) {
+                    if (s == null) continue;
+                    digests.add(bytesToHex(md.digest(s.toByteArray())));
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return digests;
+    }
+
+    private static boolean verifyUpdateApk(Context ctx, File apkFile, String expectedSha256) {
+        if (ctx == null || apkFile == null || !apkFile.exists()) return false;
+        try {
+            if (expectedSha256 != null && !expectedSha256.trim().isEmpty()) {
+                MessageDigest md = MessageDigest.getInstance("SHA-256");
+                try (InputStream fis = new BufferedInputStream(new FileInputStream(apkFile))) {
+                    byte[] buf = new byte[16384];
+                    int r;
+                    while ((r = fis.read(buf)) != -1) {
+                        md.update(buf, 0, r);
+                    }
+                }
+                String actualHash = bytesToHex(md.digest());
+                if (!actualHash.equalsIgnoreCase(expectedSha256.trim())) {
+                    return false;
+                }
+            }
+            PackageManager pm = ctx.getPackageManager();
+            int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                ? PackageManager.GET_SIGNING_CERTIFICATES
+                : PackageManager.GET_SIGNATURES;
+            PackageInfo archiveInfo = pm.getPackageArchiveInfo(apkFile.getAbsolutePath(), flags);
+            if (archiveInfo == null || !ctx.getPackageName().equals(archiveInfo.packageName)) {
+                return false;
+            }
+            PackageInfo installedInfo = pm.getPackageInfo(ctx.getPackageName(), flags);
+            Set<String> installedCerts = extractSigningCertDigests(installedInfo);
+            Set<String> archiveCerts = extractSigningCertDigests(archiveInfo);
+            if (installedCerts.isEmpty() || archiveCerts.isEmpty()) {
+                return false;
+            }
+            for (String cert : archiveCerts) {
+                if (installedCerts.contains(cert)) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    @PluginMethod
+    public void consumePendingRoute(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("route", MainActivity.consumePendingRoute());
+        call.resolve(ret);
+    }
 
     private File getStoryAudioDir() {
         Context ctx = getContext();
@@ -1022,8 +1171,8 @@ public class DeenSystemPlugin extends Plugin {
     public void downloadStoryAudio(PluginCall call) {
         int id = call.getInt("id", -1);
         String urlStr = call.getString("url", "");
-        if (id <= 0 || urlStr == null || urlStr.trim().isEmpty()) {
-            call.reject("Invalid episode id or url");
+        if (id <= 0 || !isAllowedStoryAudioUrl(urlStr)) {
+            call.reject("Invalid episode id or untrusted url");
             return;
         }
         File dir = getStoryAudioDir();
@@ -1068,6 +1217,9 @@ public class DeenSystemPlugin extends Plugin {
                 String currentUrl = initialUrl;
                 int redirects = 0;
                 while (redirects <= 5) {
+                    if (!isAllowedStoryAudioUrl(currentUrl)) {
+                        throw new Exception("Blocked untrusted story audio URL");
+                    }
                     if (cancelled.get()) {
                         if (tmp.exists()) //noinspection ResultOfMethodCallIgnored
                             tmp.delete();
@@ -1342,8 +1494,9 @@ public class DeenSystemPlugin extends Plugin {
     @PluginMethod
     public void downloadAndInstallUpdate(PluginCall call) {
         String url = call.getString("url", "");
+        String expectedSha256 = call.getString("sha256", "");
         JSObject ret = new JSObject();
-        if (url == null || !url.startsWith("https://") || updateDownloadRunning) {
+        if (!isAllowedUpdateUrl(url) || updateDownloadRunning) {
             ret.put("started", false);
             call.resolve(ret);
             return;
@@ -1373,6 +1526,9 @@ public class DeenSystemPlugin extends Plugin {
 
                 String currentUrl = url;
                 for (int redirects = 0; redirects < 6; redirects++) {
+                    if (!isAllowedUpdateUrl(currentUrl)) {
+                        throw new Exception("Blocked untrusted update URL");
+                    }
                     URL u = new URL(currentUrl);
                     conn = (HttpURLConnection) u.openConnection();
                     conn.setInstanceFollowRedirects(false);
@@ -1450,6 +1606,12 @@ public class DeenSystemPlugin extends Plugin {
                     throw new Exception("Failed to finalize APK file");
                 }
 
+                if (!verifyUpdateApk(ctx, target, expectedSha256)) {
+                    //noinspection ResultOfMethodCallIgnored
+                    target.delete();
+                    throw new Exception("APK integrity or signature verification failed");
+                }
+
                 if (!canInstallPackages(ctx)) {
                     emitUpdateProgress("needs_install_permission", 100, downloaded, totalBytes, null);
                 } else {
@@ -1518,6 +1680,14 @@ public class DeenSystemPlugin extends Plugin {
             call.resolve(ret);
             return;
         }
+        if (!verifyUpdateApk(ctx, apkFile, null)) {
+            //noinspection ResultOfMethodCallIgnored
+            apkFile.delete();
+            ret.put("launched", false);
+            ret.put("needsPermission", false);
+            call.resolve(ret);
+            return;
+        }
         if (!canInstallPackages(ctx)) {
             ret.put("launched", false);
             ret.put("needsPermission", true);
@@ -1533,6 +1703,7 @@ public class DeenSystemPlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         QuranAudioService.setMediaControlListener(null);
+        geocodeExecutor.shutdownNow();
         updateDownloadCancelled.set(true);
         updateDownloadExecutor.shutdownNow();
         for (AtomicBoolean flag : activeStoryDownloads.values()) {

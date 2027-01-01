@@ -178,15 +178,7 @@ export function initFastTap() {
         return;
       }
 
-      // 2. Fixed non-scrolling controls: fire on pointerdown (literal 0ms latency!)
-      if (e.pointerType !== 'mouse' && tapTarget.matches(INSTANT_DOWN_SELECTOR)) {
-        downTarget = null;
-        downPointerId = null;
-        triggerFastClick(tapTarget, e.clientX, e.clientY);
-        return;
-      }
-
-      // 3. All other buttons/cards (scrollable lists, overlays, backdrops): track for 0ms pointerup
+      // 2. Track all non-native buttons/cards for 0ms pointerup (prevents accidental drag-activations & >360ms double-toggles)
       if (e.pointerType !== 'mouse') {
         downTarget = tapTarget;
         downPointerId = e.pointerId;
@@ -241,15 +233,14 @@ export function initFastTap() {
     { passive: true }
   );
 
-  // Suppress ONLY the redundant delayed synthetic click on the SAME target/coordinates (never swallow taps on other controls!)
+  // Suppress ONLY the redundant delayed synthetic click on the SAME originating target
   document.addEventListener(
     'click',
     (e) => {
       if (isDispatchingFastClick) return;
       if (performance.now() < suppressedUntil) {
         const sameTarget = lastFastTarget && (e.target === lastFastTarget || lastFastTarget.contains(e.target));
-        const sameSpot = Math.hypot((e.clientX || 0) - lastFastX, (e.clientY || 0) - lastFastY) < 28;
-        if (sameTarget || sameSpot) {
+        if (sameTarget) {
           e.preventDefault();
           e.stopImmediatePropagation();
         }

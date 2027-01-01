@@ -10,6 +10,11 @@
    ============================================ */
 :root,
 [data-theme="dark"] {
+  --safe-top: max(var(--sat, 0px), env(safe-area-inset-top, 0px));
+  --safe-bottom: max(var(--sab, 0px), env(safe-area-inset-bottom, 0px));
+  --safe-left: max(var(--sal, 0px), env(safe-area-inset-left, 0px));
+  --safe-right: max(var(--sar, 0px), env(safe-area-inset-right, 0px));
+
   --bg-primary: #0E0F11;
   --bg-secondary: #15171A;
   --bg-card: #16181C;
@@ -25,9 +30,9 @@
   --accent-glow-strong: rgba(200, 170, 110, 0.20);
 
   --text-primary: #F3F2EE;
-  --text-dimmed: rgba(243, 242, 238, 0.36);
+  --text-dimmed: rgba(243, 242, 238, 0.45);
   --text-secondary: #98989F;
-  --text-tertiary: #6C6C73;
+  --text-tertiary: #85858E;
 
   --border: rgba(255, 255, 255, 0.08);
   --border-light: rgba(255, 255, 255, 0.13);
@@ -94,10 +99,10 @@
   --shadow: none;
   --shadow-lg: 0 6px 22px rgba(27, 26, 23, 0.10);
 
-  --success: #9A742B;
-  --success-text: #84601E;
-  --error: #D93025;
-  --error-rgb: 217, 48, 37;
+  --success: #7F5E1D;
+  --success-text: #7F5E1D;
+  --error: #C5221F;
+  --error-rgb: 197, 34, 31;
 
   --meccan-bg: rgba(138, 107, 41, 0.09);
   --meccan-text: #7A5C1D;
@@ -166,6 +171,11 @@ button {
   touch-action: manipulation;
 }
 
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 input, select {
   font-family: inherit;
   color: inherit;
@@ -204,7 +214,7 @@ input, select {
   overscroll-behavior-y: contain;
   touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
-  padding-bottom: calc(58px + env(safe-area-inset-bottom));
+  padding-bottom: calc(58px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
 }
 
 body.reader-mode #page-container {
@@ -366,7 +376,7 @@ body.modal-open .bottom-nav {
   display: flex;
   justify-content: space-around;
   align-items: center;
-  padding: 3px 10px max(4px, env(safe-area-inset-bottom));
+  padding: 3px 10px max(4px, var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
   background: var(--bg-primary);
   border-top: 1px solid var(--border);
   z-index: 100;
@@ -2559,7 +2569,7 @@ body.fullscreen-mushaf .mushaf-viewport[data-font-scale="fit"] .mushaf-page-cont
 /* Settings Drawer Card */
 .audio-settings-card {
   position: fixed;
-  bottom: calc(92px + env(safe-area-inset-bottom));
+  bottom: calc(92px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
   left: 50%;
   transform: translateX(-50%);
   width: calc(100% - 28px);
@@ -3004,7 +3014,7 @@ body.fullscreen-mushaf .mushaf-viewport[data-font-scale="fit"] .mushaf-page-cont
 
 .reciter-preview-btn.is-playing {
   background: var(--accent);
-  color: #111318;
+  color: var(--accent-contrast);
 }
 
 .reciter-preview-btn.is-loading {
@@ -3137,7 +3147,7 @@ body.fullscreen-mushaf .mushaf-viewport[data-font-scale="fit"] .mushaf-page-cont
    ============================================ */
 .memorize-dock {
   position: fixed;
-  bottom: max(14px, env(safe-area-inset-bottom));
+  bottom: max(14px, var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
   left: 14px;
   right: 14px;
   margin: 0 auto;
@@ -6917,7 +6927,7 @@ body.memorize-active .mushaf-bottom-bar {
   color: var(--text-primary);
   border-top: 1px solid var(--border-light);
   border-radius: 24px 24px 0 0;
-  padding: 10px 18px max(18px, env(safe-area-inset-bottom));
+  padding: 10px 18px max(18px, var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
   transform: translate3d(0, 100%, 0);
   will-change: transform;
   contain: layout style paint;
@@ -7333,12 +7343,12 @@ body.memorize-active .mushaf-bottom-bar {
   }
 
   .page {
-    padding: 14px max(20px, env(safe-area-inset-left, 16px)) 20px max(20px, env(safe-area-inset-right, 16px));
+    padding: 14px max(20px, var(--safe-right, env(safe-area-inset-right, 16px))) 20px max(20px, var(--safe-left, env(safe-area-inset-left, 16px)));
   }
 
   .page--home-minimal {
     min-height: calc(100dvh - 102px);
-    padding: 10px max(24px, env(safe-area-inset-left, 20px)) 12px max(24px, env(safe-area-inset-right, 20px));
+    padding: 10px max(24px, var(--safe-right, env(safe-area-inset-right, 20px))) 12px max(24px, var(--safe-left, env(safe-area-inset-left, 20px)));
   }
 
   .page--mushaf-reader,
@@ -8023,7 +8033,7 @@ body.memorize-active .mushaf-bottom-bar {
   top: 0;
   left: 0;
   right: 0;
-  height: max(env(safe-area-inset-top, 0px), 28px);
+  height: max(var(--safe-top, 0px), 28px);
   background: var(--m-paper, var(--bg-primary));
   z-index: 65;
   pointer-events: none;
@@ -8053,7 +8063,7 @@ body.fullscreen-mushaf .page--mushaf-reader .mushaf-viewport[data-font-scale="zo
    ========================================================================== */
 
 .mushaf-ios-sheet {
-  padding: 10px 20px max(24px, env(safe-area-inset-bottom)) !important;
+  padding: 10px 20px max(24px, var(--safe-bottom, env(safe-area-inset-bottom, 0px))) !important;
   border-radius: 30px 30px 0 0 !important;
   background: #1C1C1E !important;
   border-top: 0.5px solid rgba(255, 255, 255, 0.12) !important;
@@ -9539,10 +9549,11 @@ body.home-no-scroll .tab-pane.is-active {
 
 .personal-dua-del {
   position: absolute;
-  top: 10px;
-  inset-inline-end: 6px;
-  width: 28px;
-  height: 28px;
+  top: 6px;
+  inset-inline-end: 4px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0 6px;
   border: none;
   background: transparent;
   color: var(--text-tertiary);
@@ -9582,7 +9593,7 @@ body.home-no-scroll .tab-pane.is-active {
   max-height: 82dvh;
   background: var(--bg-primary, #0E0F11);
   border-radius: 26px 26px 0 0;
-  padding: 10px 20px calc(22px + env(safe-area-inset-bottom, 0px));
+  padding: 10px 20px calc(22px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -10253,7 +10264,7 @@ body.home-no-scroll .tab-pane.is-active {
   border-radius: 999px;
   border: none;
   background: var(--accent);
-  color: #111318;
+  color: var(--accent-contrast);
   font-size: 0.84rem;
   font-weight: 800;
   display: inline-flex;
@@ -10601,7 +10612,7 @@ body.home-no-scroll .tab-pane.is-active {
 
 .story-tts-btn--main {
   background: var(--accent);
-  color: #111318;
+  color: var(--accent-contrast);
 }
 
 .story-tts-speed {
@@ -10877,7 +10888,7 @@ body.home-no-scroll .tab-pane.is-active {
   border-radius: 999px;
   border: none;
   background: var(--accent);
-  color: #111318;
+  color: var(--accent-contrast);
   font-size: 0.76rem;
   font-weight: 800;
 }
@@ -10898,12 +10909,21 @@ body.home-no-scroll .tab-pane.is-active {
   position: fixed;
   inset: 0;
   z-index: 1200;
-  background: rgba(0, 0, 0, 0.52);
-  backdrop-filter: blur(8px);
+  background: rgba(0, 0, 0, 0.62);
   display: flex;
   align-items: flex-end;
   justify-content: center;
   padding: 0;
+  transition: opacity 180ms ease;
+}
+
+.perms-sheet-backdrop.is-closing {
+  opacity: 0;
+  pointer-events: none;
+}
+
+#deen-update-backdrop {
+  z-index: 4500;
 }
 
 .prayer-sheet,
@@ -10914,7 +10934,7 @@ body.home-no-scroll .tab-pane.is-active {
   border: none;
   border-top-left-radius: 28px;
   border-top-right-radius: 28px;
-  padding: 10px 18px calc(22px + env(safe-area-inset-bottom, 0px));
+  padding: 10px 18px calc(22px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -11108,7 +11128,7 @@ body.home-no-scroll .tab-pane.is-active {
 
 .prayer-sheet__btn-primary {
   background: var(--accent);
-  color: #111318;
+  color: var(--accent-contrast);
   font-weight: 800;
 }
 
@@ -11291,7 +11311,7 @@ body.home-no-scroll .tab-pane.is-active {
   border: none;
   border-radius: 14px;
   background: var(--accent);
-  color: #111318;
+  color: var(--accent-contrast);
   font-size: 0.94rem;
   font-weight: 800;
 }
@@ -11516,7 +11536,7 @@ body.home-no-scroll .tab-pane.is-active {
 .story-audio-row.is-playing .story-audio-row__btn,
 .story-sheikh-ep.is-playing .story-audio-row__btn {
   background: var(--accent);
-  color: #111318;
+  color: var(--accent-contrast);
 }
 
 .story-row__main {
@@ -11752,7 +11772,7 @@ body.home-no-scroll .tab-pane.is-active {
   border-radius: 999px;
   padding: 11px 24px;
   background: var(--accent);
-  color: #111318;
+  color: var(--accent-contrast);
   font-size: 0.88rem;
   font-weight: 800;
   cursor: pointer;
@@ -11885,9 +11905,13 @@ body.home-no-scroll .tab-pane.is-active {
   pointer-events: none;
 }
 
-body.reader-mode .story-mp3-bar,
+body.reader-mode:not(.fullscreen-mushaf) .story-mp3-bar {
+  bottom: calc(68px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+}
+
+body.reader-mode.fullscreen-mushaf .story-mp3-bar,
 body.audio-active .story-mp3-bar {
-  bottom: max(12px, var(--sab, 0px), env(safe-area-inset-bottom, 0px));
+  bottom: max(12px, var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
 }
 
 body.story-audio-active #page-container {
@@ -11941,7 +11965,9 @@ body.story-audio-active #page-container {
   -webkit-appearance: none;
   appearance: none;
   flex: 1;
-  height: 3px;
+  height: 4px;
+  padding: 10px 0;
+  background-clip: content-box;
   border-radius: 999px;
   background: linear-gradient(
     to right,
@@ -11956,8 +11982,8 @@ body.story-audio-active #page-container {
 .story-mp3-bar__range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 9px;
-  height: 9px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   background: var(--accent);
   border: none;

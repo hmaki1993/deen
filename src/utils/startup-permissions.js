@@ -54,11 +54,11 @@ export async function maybeRunFirstLaunchPermissionsFlow(onFinished) {
   backdrop.id = 'onboarding-perms-backdrop';
   backdrop.className = 'perms-sheet-backdrop';
   backdrop.innerHTML = `
-    <div class="perms-sheet" role="dialog" aria-modal="true">
+    <div class="perms-sheet" role="dialog" aria-modal="true" aria-labelledby="perms-sheet-title">
       <div class="prayer-sheet__handle"></div>
       <div class="perms-sheet__head">
         <div class="perms-sheet__emblem" aria-hidden="true">☾</div>
-        <h3 class="perms-sheet__title">${isAr ? 'أهلاً بك في دين' : 'Welcome to Deen'}</h3>
+        <h3 class="perms-sheet__title" id="perms-sheet-title">${isAr ? 'أهلاً بك في دين' : 'Welcome to Deen'}</h3>
         <p class="perms-sheet__sub">${
           isAr
             ? 'فعّل الأذونات المطلوبة مرة واحدة عشان الأذان والتنبيهات تشتغل في معادها بالثانية'
@@ -183,49 +183,69 @@ export async function maybeRunFirstLaunchPermissionsFlow(onFinished) {
     } catch {}
   };
 
-  backdrop.querySelector('[data-perm="notifications"]')?.addEventListener('click', async () => {
-    await requestNotificationsPermission();
-    await refreshStatus();
-  });
-  backdrop.querySelector('[data-perm="location"]')?.addEventListener('click', async () => {
-    await requestLocation();
-    await refreshStatus();
-  });
-  backdrop.querySelector('[data-perm="overlay"]')?.addEventListener('click', async () => {
-    await requestOverlayPermission();
-  });
-  backdrop.querySelector('[data-perm="battery"]')?.addEventListener('click', async () => {
-    await requestIgnoreBatteryOptimization();
-    await refreshStatus();
-    setTimeout(refreshStatus, 400);
-  });
+  let permBusy = false;
+  const runGuardedPerm = async (fn) => {
+    if (permBusy) return;
+    permBusy = true;
+    const ctaBtn = document.getElementById('perms-sheet-cta');
+    if (ctaBtn) ctaBtn.disabled = true;
+    try {
+      await fn();
+    } finally {
+      permBusy = false;
+      if (ctaBtn) ctaBtn.disabled = false;
+    }
+  };
 
-  document.getElementById('perms-sheet-cta')?.addEventListener('click', async () => {
-    if (!status.notifications) {
+  backdrop.querySelector('[data-perm="notifications"]')?.addEventListener('click', () =>
+    runGuardedPerm(async () => {
       await requestNotificationsPermission();
       await refreshStatus();
-    }
-    if (!isLocationReady(status)) {
+    })
+  );
+  backdrop.querySelector('[data-perm="location"]')?.addEventListener('click', () =>
+    runGuardedPerm(async () => {
       await requestLocation();
       await refreshStatus();
-      if (status.location && status.locationEnabled === false) {
-        return;
-      }
-    }
-    if (status.notifications && isLocationReady(status) && status.batteryIgnored) {
-      closeAndFinish();
-      return;
-    }
-    if (!status.batteryIgnored) {
+    })
+  );
+  backdrop.querySelector('[data-perm="overlay"]')?.addEventListener('click', () =>
+    runGuardedPerm(async () => {
+      await requestOverlayPermission();
+    })
+  );
+  backdrop.querySelector('[data-perm="battery"]')?.addEventListener('click', () =>
+    runGuardedPerm(async () => {
       await requestIgnoreBatteryOptimization();
       await refreshStatus();
       setTimeout(refreshStatus, 400);
-      return;
-    }
-    if (!status.canDrawOverlays) {
-      await requestOverlayPermission();
-    }
-  });
+    })
+  );
+
+  document.getElementById('perms-sheet-cta')?.addEventListener('click', () =>
+    runGuardedPerm(async () => {
+      if (!status.notifications) {
+        await requestNotificationsPermission();
+        await refreshStatus();
+      }
+      if (!isLocationReady(status)) {
+        await requestLocation();
+        await refreshStatus();
+        if (status.location && status.locationEnabled === false) {
+          return;
+        }
+      }
+      if (!status.batteryIgnored) {
+        await requestIgnoreBatteryOptimization();
+        await refreshStatus();
+        setTimeout(refreshStatus, 400);
+        return;
+      }
+      if (status.notifications && isLocationReady(status) && status.batteryIgnored) {
+        closeAndFinish();
+      }
+    })
+  );
 
   document.getElementById('perms-sheet-skip')?.addEventListener('click', closeAndFinish);
 }

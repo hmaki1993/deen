@@ -430,7 +430,8 @@ public final class TasbeehWidgetClockRenderer {
     }
 
     public static Bitmap renderCombinedStaticClockBitmap(ThemePalette p) {
-        Bitmap bmp = renderDialBitmap(p);
+        Bitmap base = renderDialBitmap(p);
+        Bitmap bmp = base.copy(Bitmap.Config.ARGB_8888, true);
         Canvas canvas = new Canvas(bmp);
         Calendar cal = Calendar.getInstance();
         float min = cal.get(Calendar.MINUTE);

@@ -20,6 +20,8 @@ export function showToast(message, type = 'info', duration = 2800) {
     isNew = true;
   }
 
+  toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+  toast.setAttribute('aria-live', type === 'error' ? 'assertive' : 'polite');
   toast.textContent = message;
   toast.className = `deen-toast deen-toast--${type}`;
   if (isNew) {

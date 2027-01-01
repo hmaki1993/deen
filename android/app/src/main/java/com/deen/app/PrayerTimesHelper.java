@@ -31,6 +31,21 @@ public final class PrayerTimesHelper {
     public static final String PREFS_NAME = "deen_widget_prayer_prefs";
     private static final String KEY_LAT = "lat";
     private static final String KEY_LNG = "lng";
+    private static final String KEY_IS_MANUAL_CITY = "is_manual_city";
+
+    public static void saveManualCityFlag(Context context, boolean isManual) {
+        if (context == null) return;
+        context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_IS_MANUAL_CITY, isManual)
+            .apply();
+    }
+
+    public static boolean isManualCity(Context context) {
+        if (context == null) return false;
+        return context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_IS_MANUAL_CITY, false);
+    }
 
     public static double[] getSavedLatLng(Context context) {
         double lat = DEFAULT_LAT;
@@ -94,6 +109,7 @@ public final class PrayerTimesHelper {
     public static boolean refreshLocationFromSystemIfMoved(Context context, Runnable onUpdated) {
         if (context == null) return false;
         Context appCtx = context.getApplicationContext();
+        if (isManualCity(appCtx)) return false;
         boolean hasFine = ContextCompat.checkSelfPermission(appCtx, Manifest.permission.ACCESS_FINE_LOCATION)
             == PackageManager.PERMISSION_GRANTED;
         boolean hasCoarse = ContextCompat.checkSelfPermission(appCtx, Manifest.permission.ACCESS_COARSE_LOCATION)

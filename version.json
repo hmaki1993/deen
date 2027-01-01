@@ -1,16 +1,19 @@
 {
-  "versionCode": 9,
-  "versionName": "1.5.2",
+  "versionCode": 10,
+  "versionName": "1.5.3",
   "mandatory": false,
-  "downloadUrl": "https://github.com/hmaki1993/deen/releases/download/v1.5.2/Deen-v1.5.2.apk",
+  "downloadUrl": "https://github.com/hmaki1993/deen/releases/download/v1.5.3/Deen-v1.5.3.apk",
+  "sha256": "f9d419312679e0878998fba78b2e651b924f9f05e9d78922908a14744d4b8d25",
   "notesAr": [
-    "تفعيل تنبيهات الأذان والإقامة وأذكار الصباح والمساء تلقائياً من أول تشغيل للتطبيق بدون الحاجة لتفعيلها يدوياً",
-    "تقليل حجم التطبيق لأكثر من النصف (15 ميجا بدلاً من 32 ميجا) مع تشغيل أسرع وأداء أخف على كل الأجهزة",
-    "تكبير وتصغير المصحف بخطوة واحدة ثابتة لكل لمسة (100% → 130% → 160% → 190% → 220%) مع اهتزاز خفيف"
+    "إصلاحات شاملة في المصحف (15 سطراً ووضع الحفظ، استكمال التلاوة وتكرار الآيات، ومشاركة الآيات)",
+    "إصلاح ربط الآيات والصوتيات في قصص الأنبياء مع دعم وضع القراءة فقط وإيقاف التداخل الصوتي",
+    "تحسين دقة مواقيت الصلاة والأذان، وتثبيت المدينة اليدوية، وإشعارات شاشة القفل، وبوصلة القبلة",
+    "تحسين استقرار ويدجت الشاشة الرئيسية والتسبيح، وتقوية أمان التحديثات والتحقق من توقيع التطبيق"
   ],
   "notesEn": [
-    "Auto-enable Adhan, Iqamah, and Morning/Evening Azkar notifications on first launch out of the box",
-    "Cut APK size by more than 50% (15 MB down from 32 MB) with faster cold start and lower memory usage",
-    "Stepped 1-step-per-pinch Mushaf zoom (100% -> 130% -> 160% -> 190% -> 220%) with crisp haptic feedback"
+    "Comprehensive Mushaf & Quran fixes (15-line & Memorize mode, audio repeat/resume, and ayah sharing)",
+    "Fixed Quran reference parsing and audio playback in Stories of the Prophets with text-only badges",
+    "Improved Prayer/Adhan accuracy, manual city preservation, lock-screen alerts, and Qibla compass",
+    "Hardened Android widgets, Tasbeeh background stability, and SHA-256 + signature verification for updates"
   ]
 }

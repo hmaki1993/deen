@@ -223,13 +223,6 @@ export async function openOverlaySettings() {
   return { success: false };
 }
 
-export async function openAccessibilitySettings() {
-  if (isNativeTasbeehAvailable()) {
-    return Capacitor.Plugins.Tasbeeh.openAccessibilitySettings();
-  }
-  return { success: false };
-}
-
 export async function requestTasbeehNotifications() {
   if (isNativeTasbeehAvailable()) {
     return Capacitor.Plugins.Tasbeeh.requestNotificationPermission();

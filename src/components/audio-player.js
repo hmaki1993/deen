@@ -153,7 +153,7 @@ export function renderAudioPlayer() {
 
       <div class="settings-card-footer">
         <button id="btn-play-all" class="btn-all">${t('audio_play_all')}</button>
-        <button id="btn-apply-settings" class="btn-apply">${isAr ? 'تطبيق النطاق' : 'Apply Range'}</button>
+        <button id="btn-apply-settings" class="btn-apply">${t('audio_apply')}</button>
       </div>
     </div>
 
@@ -164,13 +164,13 @@ export function renderAudioPlayer() {
         <span id="ap-reciter-name" class="ap-reciter-name"></span>
       </div>
       <div class="audio-player__controls">
-        <button id="ap-prev" class="ap-btn" aria-label="Previous">
+        <button id="ap-prev" class="ap-btn" aria-label="${isAr ? 'الآية السابقة' : 'Previous'}">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><polygon points="19 20 9 12 19 4"></polygon><rect x="5" y="4" width="2" height="16"></rect></svg>
         </button>
-        <button id="ap-play-pause" class="ap-btn ap-btn--main" aria-label="Play/Pause">
+        <button id="ap-play-pause" class="ap-btn ap-btn--main" aria-label="${isAr ? 'تشغيل / إيقاف' : 'Play/Pause'}">
           <svg id="ap-play-icon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21"></polygon></svg>
         </button>
-        <button id="ap-next" class="ap-btn" aria-label="Next">
+        <button id="ap-next" class="ap-btn" aria-label="${isAr ? 'الآية التالية' : 'Next'}">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 4 15 12 5 20"></polygon><rect x="17" y="4" width="2" height="16"></rect></svg>
         </button>
       </div>
@@ -276,7 +276,6 @@ export function initAudioPlayerEvents() {
   };
 
   document.getElementById('ap-play-pause')?.addEventListener('click', () => audioPlayer.togglePlay());
-  document.getElementById('ap-stop')?.addEventListener('click', () => audioPlayer.stop());
   document.getElementById('ap-next')?.addEventListener('click', () => audioPlayer.playNext());
   document.getElementById('ap-prev')?.addEventListener('click', () => audioPlayer.playPrevious());
 
@@ -396,8 +395,11 @@ export function updateAudioPlayerUI(state) {
     if (ayahNumEl) {
       const meta = state.surahNumber ? getSurahMeta(state.surahNumber) : null;
       const surahLabel = meta ? (getLang() === 'ar' ? meta.name : meta.englishName) : t('audio_full_surah');
+      const rangeSuffix = (audioPlayer.startAyahNum || audioPlayer.endAyahNum)
+        ? ` (${formatNum(audioPlayer.startAyahNum || 1)}-${formatNum(audioPlayer.endAyahNum || audioPlayer.surahAyahs.length)})`
+        : '';
       ayahNumEl.textContent = state.currentAyah
-        ? `${surahLabel} • ${t('quran_ayah_single')} ${formatNum(state.currentAyah.numberInSurah)}`
+        ? `${surahLabel} • ${t('quran_ayah_single')} ${formatNum(state.currentAyah.numberInSurah)}${rangeSuffix}`
         : surahLabel;
     }
     const canSeek = audioPlayer.surahTimestamps && audioPlayer.surahTimestamps.length > 0;
@@ -480,6 +482,18 @@ export function updateAudioPlayerUI(state) {
     : null;
   const localId = `ayah-${state.currentAyah.numberInSurah}`;
   const activeAyahEl = (scopedId && document.getElementById(scopedId)) || document.getElementById(localId);
+
+  if (typeof window !== 'undefined') {
+    window.__deenReapplyAyahHighlight = () => {
+      if (!audioPlayer?.currentAyah) return;
+      const sid = audioPlayer.surahNumber
+        ? `ayah-${audioPlayer.surahNumber}-${audioPlayer.currentAyah.numberInSurah}`
+        : null;
+      const lid = `ayah-${audioPlayer.currentAyah.numberInSurah}`;
+      const el = (sid && document.getElementById(sid)) || document.getElementById(lid);
+      if (el) setHighlightEl(el);
+    };
+  }
 
   const flipToPageIfNeeded = (pageNum) => {
     if (!pageNum) return false;

@@ -23,11 +23,27 @@ public class MushafWidgetService extends RemoteViewsService {
     }
 
     private static final class MushafRemoteViewsFactory implements RemoteViewsFactory {
+        private static final class Snapshot {
+            final List<Bitmap> mushafSlices;
+            final List<MushafWidgetStore.BookmarkEntry> bookmarks;
+            final boolean showingBookmarks;
+            final TasbeehWidgetClockRenderer.ThemePalette palette;
+
+            Snapshot(
+                List<Bitmap> mushafSlices,
+                List<MushafWidgetStore.BookmarkEntry> bookmarks,
+                boolean showingBookmarks,
+                TasbeehWidgetClockRenderer.ThemePalette palette
+            ) {
+                this.mushafSlices = mushafSlices;
+                this.bookmarks = bookmarks;
+                this.showingBookmarks = showingBookmarks;
+                this.palette = palette;
+            }
+        }
+
         private final Context context;
-        private List<Bitmap> mushafSlices = new ArrayList<>();
-        private List<MushafWidgetStore.BookmarkEntry> bookmarks = new ArrayList<>();
-        private boolean showingBookmarks = false;
-        private TasbeehWidgetClockRenderer.ThemePalette palette;
+        private volatile Snapshot snap = new Snapshot(new ArrayList<>(), new ArrayList<>(), false, null);
 
         MushafRemoteViewsFactory(Context context) {
             this.context = context;
@@ -43,26 +59,25 @@ public class MushafWidgetService extends RemoteViewsService {
             reload();
         }
 
-        private void recycleSlices(List<Bitmap> oldSlices) {
-            if (oldSlices == null) return;
-            for (Bitmap b : oldSlices) {
+        private void recycleSlices(List<Bitmap> slices) {
+            if (slices == null) return;
+            for (Bitmap b : slices) {
                 if (b != null && !b.isRecycled()) {
                     try { b.recycle(); } catch (Exception ignored) {}
                 }
             }
-            oldSlices.clear();
         }
 
         private void reload() {
             String clockStyle = TasbeehStore.getWidgetClockStyle(context);
-            palette = TasbeehWidgetClockRenderer.getPalette(clockStyle);
-            showingBookmarks = MushafWidgetStore.isShowingBookmarks(context);
-            List<Bitmap> oldSlices = mushafSlices;
-            mushafSlices = new ArrayList<>();
+            TasbeehWidgetClockRenderer.ThemePalette palette = TasbeehWidgetClockRenderer.getPalette(clockStyle);
+            boolean showingBookmarks = MushafWidgetStore.isShowingBookmarks(context);
+            List<Bitmap> nextSlices = new ArrayList<>();
+            List<MushafWidgetStore.BookmarkEntry> nextBookmarks;
             if (showingBookmarks) {
-                bookmarks = MushafWidgetStore.getBookmarkEntries(context);
+                nextBookmarks = MushafWidgetStore.getBookmarkEntries(context);
             } else {
-                bookmarks = new ArrayList<>();
+                nextBookmarks = new ArrayList<>();
                 MushafWidgetStore.PageState st = MushafWidgetStore.getPageState(context);
                 List<MushafWidgetStore.MushafBlock> blocks = MushafWidgetStore.loadBlocksForPage(context, st.pageNum);
                 if (blocks.isEmpty()) {
@@ -71,39 +86,42 @@ public class MushafWidgetService extends RemoteViewsService {
                     );
                 } else {
                     for (MushafWidgetStore.MushafBlock block : blocks) {
-                        mushafSlices.addAll(DeenWidgetRenderer.renderMushafBlockSlices(context, block, palette));
+                        nextSlices.addAll(DeenWidgetRenderer.renderMushafBlockSlices(context, block, palette));
                     }
                 }
             }
-            recycleSlices(oldSlices);
+            snap = new Snapshot(nextSlices, nextBookmarks, showingBookmarks, palette);
         }
 
         @Override
         public void onDestroy() {
-            recycleSlices(mushafSlices);
-            bookmarks.clear();
+            Snapshot cur = snap;
+            snap = new Snapshot(new ArrayList<>(), new ArrayList<>(), false, null);
+            recycleSlices(cur.mushafSlices);
         }
 
         @Override
         public int getCount() {
-            return showingBookmarks ? bookmarks.size() : mushafSlices.size();
+            Snapshot cur = snap;
+            return cur.showingBookmarks ? cur.bookmarks.size() : cur.mushafSlices.size();
         }
 
         @Override
         public RemoteViews getViewAt(int position) {
-            int inkPrimary = palette != null ? palette.inkPrimary : 0xFFF3F2EE;
-            int inkSecondary = palette != null ? palette.inkSecondary : 0xFFB8B8C4;
-            int accent = palette != null ? palette.accent : 0xFFE2C992;
+            Snapshot cur = snap;
+            int inkPrimary = cur.palette != null ? cur.palette.inkPrimary : 0xFFF3F2EE;
+            int inkSecondary = cur.palette != null ? cur.palette.inkSecondary : 0xFFB8B8C4;
+            int accent = cur.palette != null ? cur.palette.accent : 0xFFE2C992;
 
             RemoteViews rv = new RemoteViews(context.getPackageName(), R.layout.widget_mushaf_item);
             rv.setViewVisibility(R.id.widget_mushaf_slice_img, View.GONE);
             rv.setViewVisibility(R.id.widget_mushaf_bookmark_box, View.GONE);
 
-            if (showingBookmarks) {
-                if (position < 0 || position >= bookmarks.size()) return null;
-                MushafWidgetStore.BookmarkEntry bm = bookmarks.get(position);
+            if (cur.showingBookmarks) {
+                if (position < 0 || position >= cur.bookmarks.size()) return null;
+                MushafWidgetStore.BookmarkEntry bm = cur.bookmarks.get(position);
                 rv.setViewVisibility(R.id.widget_mushaf_bookmark_box, View.VISIBLE);
-                boolean isLight = palette != null && palette.isLight;
+                boolean isLight = cur.palette != null && cur.palette.isLight;
                 rv.setInt(
                     R.id.widget_mushaf_bookmark_box,
                     "setBackgroundResource",
@@ -135,9 +153,11 @@ public class MushafWidgetService extends RemoteViewsService {
                 return rv;
             }
 
-            if (position < 0 || position >= mushafSlices.size()) return null;
+            if (position < 0 || position >= cur.mushafSlices.size()) return null;
+            Bitmap bmp = cur.mushafSlices.get(position);
+            if (bmp == null || bmp.isRecycled()) return null;
             rv.setViewVisibility(R.id.widget_mushaf_slice_img, View.VISIBLE);
-            rv.setImageViewBitmap(R.id.widget_mushaf_slice_img, mushafSlices.get(position));
+            rv.setImageViewBitmap(R.id.widget_mushaf_slice_img, bmp);
 
             Intent fillIn = new Intent();
             fillIn.putExtra(TasbeehWidgetProvider.EXTRA_JUMP_PAGE, -1);
@@ -157,7 +177,7 @@ public class MushafWidgetService extends RemoteViewsService {
 
         @Override
         public long getItemId(int position) {
-            return (showingBookmarks ? 10000L : 0L) + position;
+            return (snap.showingBookmarks ? 10000L : 0L) + position;
         }
 
         @Override

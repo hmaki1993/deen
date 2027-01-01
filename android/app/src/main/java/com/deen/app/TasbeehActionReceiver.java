@@ -24,6 +24,8 @@ public class TasbeehActionReceiver extends BroadcastReceiver {
                 TasbeehOverlayManager.getInstance().showOrUpdate(context);
             }
             TasbeehWidgetProvider.updateAllWidgets(context);
+        } else {
+            TasbeehWidgetProvider.handleInternalAction(context, intent);
         }
     }
 }

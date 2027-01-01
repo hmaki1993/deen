@@ -3,7 +3,7 @@
  * Clean inline SVG icons + readable labels + in-place active state updates (no outerHTML thrash).
  */
 
-import { t } from '../i18n/index.js';
+import { t, getLang } from '../i18n/index.js';
 import homeIconUrl from '../icons/home.png';
 import quranIconUrl from '../icons/quran-icon.png';
 import tasbihIconUrl from '../icons/tasbih-v2.png';
@@ -55,7 +55,7 @@ function getActiveTab() {
   if (hash === '#/' || hash === '') return 'home';
   if (hash.startsWith('#/quran')) return 'quran';
   if (hash.startsWith('#/tasbeeh')) return 'tasbeeh';
-  if (hash.startsWith('#/azkar')) return 'azkar';
+  if (hash.startsWith('#/azkar') || hash.startsWith('#/stories')) return 'azkar';
   if (hash.startsWith('#/qibla')) return 'qibla';
   if (hash.startsWith('#/prayer')) return 'prayer';
   return 'home';
@@ -63,12 +63,13 @@ function getActiveTab() {
 
 export function renderNavbar() {
   const active = getActiveTab();
+  const isAr = getLang() === 'ar';
   return `
-    <nav class="bottom-nav" aria-label="Main Navigation">
+    <nav class="bottom-nav" aria-label="${isAr ? 'التنقل الرئيسي' : 'Main Navigation'}">
       ${tabs
         .map(
           (tab) => `
-        <a href="${tab.hash}" class="nav-tab ${active === tab.id ? 'active' : ''}" id="nav-${tab.id}" data-tab="${tab.id}" title="${t(tab.labelKey)}" aria-label="${t(tab.labelKey)}">
+        <a href="${tab.hash}" class="nav-tab ${active === tab.id ? 'active' : ''}" id="nav-${tab.id}" data-tab="${tab.id}" title="${t(tab.labelKey)}" aria-label="${t(tab.labelKey)}"${active === tab.id ? ' aria-current="page"' : ''}>
           <span class="nav-icon">${tab.icon}</span>
         </a>
       `
@@ -89,5 +90,7 @@ export function updateNavbarActive() {
   nav.querySelectorAll('.nav-tab').forEach((el) => {
     const isNowActive = el.dataset.tab === active;
     el.classList.toggle('active', isNowActive);
+    if (isNowActive) el.setAttribute('aria-current', 'page');
+    else el.removeAttribute('aria-current');
   });
 }

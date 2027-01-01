@@ -295,7 +295,7 @@ function openKhatmahModal(forceEditor = false) {
           </div>
 
           <div class="khatmah-modal-cta-row">
-            <button type="button" class="khatmah-action-primary khatmah-action-full" id="khatmah-modal-read-now" data-khatmah-page="${summary.currentPage}">
+            <button type="button" class="khatmah-action-primary khatmah-action-full" id="khatmah-modal-read-now" data-khatmah-page="${Math.max(summary.targetStartPage, Math.min(summary.targetEndPage, summary.currentPage))}">
               ${isAr ? `اقرأ ورد اليوم الآن (${rangeStr})` : `Read Today's Wird (${rangeStr})`}
             </button>
           </div>
@@ -538,10 +538,9 @@ function openKhatmahModal(forceEditor = false) {
       const periodVal = document.getElementById('khatmah-tp-period')?.dataset?.period || 'PM';
       const remTime = partsToTime24(h12Val, safeMin, periodVal);
       const existing = getKhatmahPlan();
-      const lastReadPage = getLastRead()?.pageNumber || 1;
       saveKhatmahPlan({
         totalDays: daysVal,
-        currentPage: existing ? existing.currentPage : lastReadPage,
+        currentPage: existing ? existing.currentPage : 1,
         reminderEnabled: remEnabled,
         reminderTime: remTime,
         keepStart: Boolean(existing),
@@ -568,13 +567,16 @@ function openKhatmahModal(forceEditor = false) {
 
 function buildLastReadBannerMarkup() {
   const lastRead = getLastRead();
+  const isAr = getLang() === 'ar';
   const bookmarkSvg = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>`;
   if (!lastRead) {
     return `<span class="quran-icon-btn quran-top-btn is-disabled" aria-label="${escapeHtml(t('quran_continue'))}" title="${escapeHtml(t('quran_continue'))}" aria-disabled="true">${bookmarkSvg}</span>`;
   }
   const safeLastSurah = parseInt(lastRead?.surahNumber, 10) || 1;
   const safeLastAyah = parseInt(lastRead?.ayahNumber, 10) || 0;
-  const label = `${t('quran_continue')}: ${lastRead.surahName}${safeLastAyah ? ` • ${t('quran_ayah_single')} ${formatNum(safeLastAyah)}` : ''}`;
+  const meta = getSurahMeta(safeLastSurah);
+  const surahLabel = meta ? (isAr ? meta.name : meta.englishName) : lastRead.surahName;
+  const label = `${t('quran_continue')}: ${surahLabel}${safeLastAyah ? ` • ${t('quran_ayah_single')} ${formatNum(safeLastAyah)}` : ''}`;
   return `<a href="#/quran/${safeLastSurah}${safeLastAyah ? `/${safeLastAyah}` : ''}" class="quran-icon-btn quran-top-btn is-active" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">
       ${bookmarkSvg}
       <span class="quran-icon-btn__dot" aria-hidden="true"></span>
@@ -625,7 +627,7 @@ export function render(container) {
     <div class="page page--quran-list fade-in">
       <div id="quran-kahf-slot">${buildFridayKahfMarkup(isAr)}</div>
       <div class="quran-header-row">
-        <h2 class="page-title quran-page-title">${isAr ? 'القرآن الكريم' : 'Holy Quran'}</h2>
+        <h2 class="page-title quran-page-title">${t('quran_title')}</h2>
         <div class="quran-quick-actions">
           <div id="quran-continue-slot" class="quran-quick-actions__slot">${lastReadBanner}</div>
           <div id="quran-khatmah-slot" class="quran-quick-actions__slot">${buildKhatmahMarkup(isAr)}</div>
@@ -906,7 +908,9 @@ export function render(container) {
       const nextIdx = activeTab === 'juz' ? 1 : activeTab === 'bookmarks' ? 2 : 0;
       if (tabsBar) tabsBar.style.setProperty('--tab-idx', String(nextIdx));
       container.querySelectorAll('.quran-list-tab').forEach((b) => {
-        b.classList.toggle('active', b.dataset.qtab === activeTab);
+        const isSel = b.dataset.qtab === activeTab;
+        b.classList.toggle('active', isSel);
+        b.setAttribute('aria-selected', String(isSel));
       });
       const q = document.getElementById('surah-search')?.value || '';
       renderCurrentTab(q);
@@ -1253,9 +1257,18 @@ export function activate() {
 }
 
 export function deactivate() {
+  closeKhatmahModal();
   if (searchDebounceTimer) {
     clearTimeout(searchDebounceTimer);
     searchDebounceTimer = null;
+  }
+  if (autoWarmTimer) {
+    clearTimeout(autoWarmTimer);
+    autoWarmTimer = null;
+  }
+  if (pageWarmTimer) {
+    clearTimeout(pageWarmTimer);
+    pageWarmTimer = null;
   }
   ayahSearchSeq++;
 

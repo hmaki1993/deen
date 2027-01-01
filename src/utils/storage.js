@@ -8,10 +8,17 @@ const PREFIX = 'deen-';
 const memCache = new Map();
 
 export function save(key, value) {
+  if (value === undefined) {
+    remove(key);
+    return;
+  }
+  const prevCached = memCache.has(key) ? memCache.get(key) : undefined;
   memCache.set(key, value);
   try {
     localStorage.setItem(PREFIX + key, JSON.stringify(value));
   } catch (e) {
+    if (prevCached === undefined) memCache.delete(key);
+    else memCache.set(key, prevCached);
     console.warn('Storage save failed:', e);
   }
 }
@@ -147,7 +154,7 @@ function hashPinSync(pin) {
 
 export function saveParentalLock(pin, surahNumber, ayahIndex = 0, pageNum = null) {
   const validSurah = parseInt(surahNumber, 10);
-  if (!pin || String(pin).length !== 4 || !Number.isFinite(validSurah) || validSurah < 1 || validSurah > 114) {
+  if (!pin || !/^\d{4}$/.test(String(pin)) || !Number.isFinite(validSurah) || validSurah < 1 || validSurah > 114) {
     console.warn('Invalid parental lock data ignored');
     return;
   }
@@ -286,12 +293,13 @@ export function saveKhatmahPlan({ totalDays = 30, currentPage = 1, reminderEnabl
   const existing = getKhatmahPlan();
   const safePage = Math.max(1, Math.min(604, parseInt(currentPage, 10) || 1));
   const safeDays = Math.max(1, Math.min(365, parseInt(totalDays, 10) || 30));
+  const completedAll = keepStart && existing && existing.pagesCompleted >= 604 && safePage === 604;
   const plan = {
     active: true,
     totalDays: safeDays,
     startDate: keepStart && existing?.startDate ? existing.startDate : getTodayKey(),
     currentPage: safePage,
-    pagesCompleted: Math.max(0, safePage - 1),
+    pagesCompleted: completedAll ? 604 : Math.max(0, safePage - 1),
     reminderEnabled: Boolean(reminderEnabled),
     reminderTime: /^\d{2}:\d{2}$/.test(String(reminderTime)) ? String(reminderTime) : '21:00',
   };
@@ -307,7 +315,8 @@ export function advanceKhatmahPage(pageNumber) {
   const plan = getKhatmahPlan();
   if (!plan) return;
   const p = Math.max(1, Math.min(604, parseInt(pageNumber, 10) || 1));
-  if (p > plan.currentPage || p === 604) {
+  // Only auto-advance on sequential reading (prevent jumping to Friday Al-Kahf or search results from corrupting Khatmah!)
+  if (p > plan.currentPage && p <= plan.currentPage + 5) {
     plan.currentPage = p;
     plan.pagesCompleted = p === 604 ? 604 : Math.max(plan.pagesCompleted, p - 1);
     save('khatmah-plan', plan);
@@ -326,9 +335,9 @@ export function getKhatmahTodaySummary(plan = getKhatmahPlan()) {
   if (!plan) return null;
   const pagesPerDay = Math.max(1, Math.round(604 / plan.totalDays));
   const [sy, sm, sd] = (plan.startDate || getTodayKey()).split('-').map(Number);
-  const startMs = new Date(sy || 2026, (sm || 1) - 1, sd || 1).getTime();
+  const startMs = Date.UTC(sy || 2026, (sm || 1) - 1, sd || 1);
   const now = new Date();
-  const todayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const todayMs = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
   const rawDay = Math.max(1, Math.floor((todayMs - startMs) / 86400000) + 1);
   const dayNumber = Math.min(plan.totalDays, rawDay);
   const { startPage: targetStartPage, endPage: targetEndPage } = getKhatmahDayRange(dayNumber, plan.totalDays);
@@ -414,12 +423,39 @@ export async function syncPrayerLogWithNative() {
     const res = await plugin.getPrayerLog();
     const nativeTs = Number(res?.updatedAt) || 0;
     const localTs = Number(load('prayer-tracker-updated-at', 0)) || 0;
-    if (nativeTs > localTs && res?.logJson) {
+    if (nativeTs !== localTs && res?.logJson) {
       const parsed = JSON.parse(res.logJson);
       if (parsed && typeof parsed === 'object') {
-        save('prayer-tracker-log', parsed);
-        save('prayer-tracker-updated-at', nativeTs);
-        return true;
+        const local = getPrayerLogAll();
+        const preferNative = nativeTs > localTs;
+        const merged = { ...local };
+        let changed = false;
+        for (const [dateKey, dayVal] of Object.entries(parsed)) {
+          if (!dayVal || typeof dayVal !== 'object') continue;
+          const base = { ...(merged[dateKey] || {}) };
+          for (const p of OBLIGATORY_PRAYERS) {
+            if (preferNative) {
+              if (dayVal[p]) {
+                if (!base[p]) { base[p] = true; changed = true; }
+              } else if (base[p] && Object.prototype.hasOwnProperty.call(dayVal, p) === false) {
+                // Keep widget toggle-off if native explicitly updated this date
+                delete base[p];
+                changed = true;
+              }
+            } else if (dayVal[p] && !base[p]) {
+              base[p] = true;
+              changed = true;
+            }
+          }
+          merged[dateKey] = base;
+        }
+        if (changed || preferNative) {
+          const ts = Math.max(nativeTs, localTs);
+          save('prayer-tracker-log', merged);
+          save('prayer-tracker-updated-at', ts);
+          if (!preferNative) pushPrayerLogToNative(merged, ts);
+          return true;
+        }
       }
     } else if (localTs > nativeTs) {
       pushPrayerLogToNative(getPrayerLogAll(), localTs);

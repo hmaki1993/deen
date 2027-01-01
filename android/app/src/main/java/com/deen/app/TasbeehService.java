@@ -10,7 +10,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
-import android.database.ContentObserver;
 import android.hardware.display.DisplayManager;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
@@ -20,7 +19,6 @@ import android.media.AudioTrack;
 import android.media.VolumeProvider;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -270,26 +268,6 @@ public class TasbeehService extends Service {
         }
     };
 
-    private final ContentObserver volumeSettingsObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
-        @Override
-        public void onChange(boolean selfChange, Uri uri) {
-            super.onChange(selfChange, uri);
-            if (!TasbeehStore.isActive(TasbeehService.this)) return;
-            if (uri != null) {
-                String path = uri.toString();
-                if (path.contains("volume_music")) {
-                    // Only fall back to polling Settings if VOLUME_CHANGED_ACTION broadcast didn't just handle it
-                    long now = SystemClock.elapsedRealtime();
-                    if ((now - lastMusicBroadcastHandledMs) > 250L && !pendingProgrammaticMusicSnap) {
-                        handleMusicVolumeCheck(true);
-                    }
-                } else if (path.contains("volume_ring")) {
-                    handleRingVolumeGuard();
-                }
-            }
-        }
-    };
-
     /**
      * Crash-proof in-memory topology refresh: NEVER calls Context.startForegroundService()
      * (prevents ForegroundServiceDidNotStartInTimeException when Accessibility connects/disconnects).
@@ -363,7 +341,7 @@ public class TasbeehService extends Service {
         if (!fgOk) {
             TasbeehStore.setActive(this, false);
             TasbeehController.flushWidgetUpdateNow(this);
-            scheduleSafeStop();
+            shutdownAndStop();
             return START_NOT_STICKY;
         }
 
@@ -384,7 +362,7 @@ public class TasbeehService extends Service {
             syncVolumeCaptureMode();
         });
 
-        return START_STICKY;
+        return START_NOT_STICKY;
     }
 
     private synchronized void ensureVolumeAnchorSnapshot() {
@@ -620,6 +598,10 @@ public class TasbeehService extends Service {
 
     private synchronized void promoteMediaSessionToTop() {
         if (!TasbeehStore.isActive(this)) return;
+        if (QuranAudioService.isPlaybackActive()) {
+            deactivateMediaSessionCapture();
+            return;
+        }
         if (screenInteractiveState && MainActivity.isForegroundCaptureReady()) return;
         if (!mediaCaptureActive || mediaSession == null) {
             activateMediaSessionCapture();
@@ -652,7 +634,7 @@ public class TasbeehService extends Service {
     }
 
     private void syncVolumeCaptureMode() {
-        if (!TasbeehStore.isActive(this)) {
+        if (!TasbeehStore.isActive(this) || QuranAudioService.isPlaybackActive()) {
             deactivateMediaSessionCapture();
             return;
         }
@@ -862,7 +844,7 @@ public class TasbeehService extends Service {
                 filter.addAction(Intent.ACTION_SCREEN_OFF);
                 filter.addAction(Intent.ACTION_SCREEN_ON);
                 filter.addAction(Intent.ACTION_USER_PRESENT);
-                ContextCompat.registerReceiver(this, screenStateReceiver, filter, ContextCompat.RECEIVER_EXPORTED);
+                ContextCompat.registerReceiver(this, screenStateReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED);
                 screenReceiverRegistered = true;
             } catch (Exception ignored) {
             }

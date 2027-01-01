@@ -25,7 +25,22 @@ public class PrayerAlarmReceiver extends BroadcastReceiver {
     public static final String PREFS_NAME = "deen_prayer_alarms_prefs";
     public static final String KEY_ALARMS_JSON = "scheduled_alarms_json";
     public static final String KEY_ADHAN_ID = "selected_adhan_id";
+    private static final String KEY_MAIN_ENABLED = "prayer_main_enabled";
+    private static final String KEY_MUTED_PRAYERS_JSON = "muted_prayers_json";
     private static final String KEY_LAST_PRAYER_FIRE_MS = "last_prayer_fire_ms";
+
+    public static void saveSchedulePreferences(Context context, Boolean mainEnabled, JSONObject mutedPrayers) {
+        if (context == null) return;
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        SharedPreferences.Editor ed = prefs.edit();
+        if (mainEnabled != null) {
+            ed.putBoolean(KEY_MAIN_ENABLED, mainEnabled);
+        }
+        if (mutedPrayers != null) {
+            ed.putString(KEY_MUTED_PRAYERS_JSON, mutedPrayers.toString());
+        }
+        ed.apply();
+    }
     private static final String CHANNEL_ID = "deen_prayer_alerts_unified_v1";
     private static final String LEGACY_CHANNEL_ID = "deen_prayer_reminders";
     private static final String LEGACY_CHANNEL_ID_V2 = "deen_prayer_reminders_silent_v2";
@@ -72,104 +87,121 @@ public class PrayerAlarmReceiver extends BroadcastReceiver {
         }
 
         if (ACTION_FIRE_ALARM.equals(action)) {
+            android.os.PowerManager.WakeLock wl = null;
             try {
                 android.os.PowerManager pm = (android.os.PowerManager) context.getSystemService(Context.POWER_SERVICE);
                 if (pm != null) {
-                    android.os.PowerManager.WakeLock wl = pm.newWakeLock(
+                    wl = pm.newWakeLock(
                         android.os.PowerManager.PARTIAL_WAKE_LOCK,
                         "deen:AlarmFireWakeLock"
                     );
                     wl.setReferenceCounted(false);
                     wl.acquire(10_000L);
                 }
-            } catch (Exception ignored) {
-            }
-            int id = intent.getIntExtra("id", 7860);
-            String title = intent.getStringExtra("title");
-            String body = intent.getStringExtra("body");
-            boolean isIqamah = intent.getBooleanExtra("isIqamah", id >= 4000 && id < 5000);
-            boolean isPreReminder = intent.getBooleanExtra("isPreReminder", id >= 3000 && id < 4000);
-            boolean isPrayer = intent.getBooleanExtra("isPrayer", id >= 1000 && id < 2000);
-            if (title == null || title.isEmpty()) title = "دين";
-            if (body == null) body = "";
+                final Context appCtx = context.getApplicationContext();
+                int id = intent.getIntExtra("id", 7860);
+                String title = intent.getStringExtra("title");
+                String body = intent.getStringExtra("body");
+                boolean isIqamah = intent.getBooleanExtra("isIqamah", id >= 4000 && id < 5000);
+                boolean isPreReminder = intent.getBooleanExtra("isPreReminder", id >= 3000 && id < 4000);
+                boolean isPrayer = intent.getBooleanExtra("isPrayer", id >= 1000 && id < 2000);
+                if (title == null || title.isEmpty()) title = "دين";
+                if (body == null) body = "";
+                final String finalTitle = title;
+                final String finalBody = body;
 
-            if (isIqamah) {
-                String pAr = intent.getStringExtra("prayerNameAr");
-                String pEn = intent.getStringExtra("prayerNameEn");
-                if (pAr == null || pAr.isEmpty()) pAr = title;
-                if (pEn == null || pEn.isEmpty()) pEn = title;
-                if (!PrayerPreReminderOverlay.showIqamah(context, pAr, pEn)) {
-                    showNotification(context, id, title, body);
-                }
-                return;
-            }
-
-            if (isPreReminder) {
-                String pAr = intent.getStringExtra("prayerNameAr");
-                String pEn = intent.getStringExtra("prayerNameEn");
-                int pIdx = id % 10;
-                boolean isSunrise = intent.getBooleanExtra("isSunrise", pIdx == 1);
-                if (pAr == null || pAr.isEmpty()) pAr = title;
-                if (pEn == null || pEn.isEmpty()) pEn = title;
-                boolean shown = PrayerPreReminderOverlay.show(context, pAr, pEn, isSunrise, pIdx);
-                if (!shown) {
-                    showNotification(context, id, title, body);
-                }
-                return;
-            }
-
-            if (isPrayer) {
-                // Prevent duplicate prayer triggers/notifications within 60 seconds
-                SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-                long nowMs = System.currentTimeMillis();
-                long lastFireMs = prefs.getLong(KEY_LAST_PRAYER_FIRE_MS, 0L);
-                if (nowMs - lastFireMs >= 0L && nowMs - lastFireMs < 60_000L) {
+                if (isIqamah) {
+                    String pAr = intent.getStringExtra("prayerNameAr");
+                    String pEn = intent.getStringExtra("prayerNameEn");
+                    if (pAr == null || pAr.isEmpty()) pAr = title;
+                    if (pEn == null || pEn.isEmpty()) pEn = title;
+                    if (!PrayerPreReminderOverlay.showIqamah(context, pAr, pEn, () -> showNotification(appCtx, id, finalTitle, finalBody))) {
+                        showNotification(context, id, title, body);
+                    }
                     return;
                 }
-                prefs.edit().putLong(KEY_LAST_PRAYER_FIRE_MS, nowMs).apply();
-                TasbeehWidgetProvider.updateAllWidgets(context);
 
-                // Slide out the sleek side-edge banner at exact Adhan / Sunrise time (NO top heads-up!)
-                String pAr = intent.getStringExtra("prayerNameAr");
-                String pEn = intent.getStringExtra("prayerNameEn");
-                int pIdx = id % 10;
-                boolean isSunrise = intent.getBooleanExtra("isSunrise", pIdx == 1);
-                if (pAr == null || pAr.isEmpty()) pAr = title.replace("دين — ", "").replace("Deen — ", "");
-                if (pEn == null || pEn.isEmpty()) pEn = title.replace("دين — ", "").replace("Deen — ", "");
-                boolean overlayShown = PrayerPreReminderOverlay.showPrayerTime(context, pAr, pEn, isSunrise);
-
-                // Rolling 7-day auto-renewal on Fajr (0) or Isha (5) so alarms NEVER expire after 7 days!
-                if (pIdx == 0 || pIdx == 5) {
-                    final Context appCtx = context.getApplicationContext();
-                    new Thread(() -> rescheduleFromCurrentLocation(appCtx), "deen-alarm-renew").start();
+                if (isPreReminder) {
+                    String pAr = intent.getStringExtra("prayerNameAr");
+                    String pEn = intent.getStringExtra("prayerNameEn");
+                    int pIdx = id % 10;
+                    boolean isSunrise = intent.getBooleanExtra("isSunrise", pIdx == 1);
+                    if (pAr == null || pAr.isEmpty()) pAr = title;
+                    if (pEn == null || pEn.isEmpty()) pEn = title;
+                    boolean shown = PrayerPreReminderOverlay.show(context, pAr, pEn, isSunrise, pIdx, () -> showNotification(appCtx, id, finalTitle, finalBody));
+                    if (!shown) {
+                        showNotification(context, id, title, body);
+                    }
+                    return;
                 }
 
-                String adhanId = getSavedAdhanId(context);
-                if (!"default".equals(adhanId) && !isSunrise) {
-                    try {
-                        Intent svcIntent = new Intent(context, AdhanPlaybackService.class);
-                        svcIntent.setAction(AdhanPlaybackService.ACTION_PLAY_ADHAN);
-                        svcIntent.putExtra(AdhanPlaybackService.EXTRA_ADHAN_ID, adhanId);
-                        svcIntent.putExtra(AdhanPlaybackService.EXTRA_TITLE, title);
-                        svcIntent.putExtra(AdhanPlaybackService.EXTRA_BODY, body);
-                        ContextCompat.startForegroundService(context, svcIntent);
-                        return;
-                    } catch (Exception ignored) {
-                        // Always deliver fallback notification when FGS start is blocked (never silently drop Adhan!)
-                        showNotification(context, 7861, title, body);
+                if (isPrayer) {
+                    // Prevent duplicate prayer triggers/notifications within 60 seconds
+                    SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+                    long nowMs = System.currentTimeMillis();
+                    long lastFireMs = prefs.getLong(KEY_LAST_PRAYER_FIRE_MS, 0L);
+                    if (nowMs - lastFireMs >= 0L && nowMs - lastFireMs < 60_000L) {
                         return;
                     }
-                }
-                if (!overlayShown) {
-                    showNotification(context, 7861, title, body);
-                }
-                return;
-            }
+                    prefs.edit().putLong(KEY_LAST_PRAYER_FIRE_MS, nowMs).apply();
+                    TasbeehWidgetProvider.updateAllWidgets(context);
 
-            // Morning / Evening Azkar & Sunnah / Nafl / Khatmah reminders: side-edge banner ONLY (no top shade popup!)
-            String openRoute = intent.getStringExtra("openRoute");
-            if (!PrayerPreReminderOverlay.showAzkarReminder(context, title, body, openRoute)) {
-                showNotification(context, id, title, body);
+                    // Slide out the sleek side-edge banner at exact Adhan / Sunrise time (NO top heads-up!)
+                    String pAr = intent.getStringExtra("prayerNameAr");
+                    String pEn = intent.getStringExtra("prayerNameEn");
+                    int pIdx = id % 10;
+                    boolean isSunrise = intent.getBooleanExtra("isSunrise", pIdx == 1);
+                    if (pAr == null || pAr.isEmpty()) pAr = title.replace("دين — ", "").replace("Deen — ", "");
+                    if (pEn == null || pEn.isEmpty()) pEn = title.replace("دين — ", "").replace("Deen — ", "");
+                    boolean overlayShown = PrayerPreReminderOverlay.showPrayerTime(
+                        context, pAr, pEn, isSunrise, () -> showNotification(appCtx, 7861, finalTitle, finalBody)
+                    );
+
+                    // Rolling 7-day auto-renewal on Fajr (0) or Isha (5) so alarms NEVER expire after 7 days!
+                    if (pIdx == 0 || pIdx == 5) {
+                        final PendingResult pendingResult = goAsync();
+                        new Thread(() -> {
+                            try {
+                                rescheduleFromCurrentLocation(appCtx);
+                            } finally {
+                                if (pendingResult != null) {
+                                    try { pendingResult.finish(); } catch (Exception ignored) {}
+                                }
+                            }
+                        }, "deen-alarm-renew").start();
+                    }
+
+                    String adhanId = getSavedAdhanId(context);
+                    if (!"default".equals(adhanId) && !isSunrise) {
+                        try {
+                            Intent svcIntent = new Intent(context, AdhanPlaybackService.class);
+                            svcIntent.setAction(AdhanPlaybackService.ACTION_PLAY_ADHAN);
+                            svcIntent.putExtra(AdhanPlaybackService.EXTRA_ADHAN_ID, adhanId);
+                            svcIntent.putExtra(AdhanPlaybackService.EXTRA_TITLE, title);
+                            svcIntent.putExtra(AdhanPlaybackService.EXTRA_BODY, body);
+                            ContextCompat.startForegroundService(context, svcIntent);
+                            return;
+                        } catch (Exception ignored) {
+                            // Always deliver fallback notification when FGS start is blocked (never silently drop Adhan!)
+                            showNotification(context, 7861, title, body);
+                            return;
+                        }
+                    }
+                    if (!overlayShown) {
+                        showNotification(context, 7861, title, body);
+                    }
+                    return;
+                }
+
+                // Morning / Evening Azkar & Sunnah / Nafl / Khatmah reminders: side-edge banner ONLY (no top shade popup!)
+                String openRoute = intent.getStringExtra("openRoute");
+                if (!PrayerPreReminderOverlay.showAzkarReminder(context, title, body, openRoute, () -> showNotification(appCtx, id, finalTitle, finalBody))) {
+                    showNotification(context, id, title, body);
+                }
+            } finally {
+                if (wl != null && wl.isHeld()) {
+                    try { wl.release(); } catch (Exception ignored) {}
+                }
             }
         }
     }
@@ -256,12 +288,20 @@ public class PrayerAlarmReceiver extends BroadcastReceiver {
 
         double[] coords = PrayerTimesHelper.getSavedLatLng(context);
         int methodId = PrayerTimesHelper.getSavedMethodId(context);
+        boolean mainEnabled = prefs.getBoolean(KEY_MAIN_ENABLED, true);
+        JSONObject mutedPrayers = new JSONObject();
+        try {
+            mutedPrayers = new JSONObject(prefs.getString(KEY_MUTED_PRAYERS_JSON, "{}"));
+        } catch (Exception ignored) {
+        }
+        String[] prayerKeys = { "Fajr", "Sunrise", "Dhuhr", "Asr", "Maghrib", "Isha" };
         long nowMs = System.currentTimeMillis();
         String[] labelsAr = { "الفجر", "الشروق", "الظهر", "العصر", "المغرب", "العشاء" };
         String[] labelsEn = { "Fajr", "Sunrise", "Dhuhr", "Asr", "Maghrib", "Isha" };
         JSONArray nextAlarms = new JSONArray();
 
         try {
+            if (mainEnabled) {
             for (int dayOffset = 0; dayOffset < 7; dayOffset++) {
                 java.util.Calendar cal = java.util.Calendar.getInstance();
                 cal.add(java.util.Calendar.DAY_OF_MONTH, dayOffset);
@@ -272,7 +312,15 @@ public class PrayerAlarmReceiver extends BroadcastReceiver {
                 cal.set(java.util.Calendar.MILLISECOND, 0);
                 String[] times24 = PrayerTimesHelper.computeTimingsForDate(coords[0], coords[1], cal, methodId);
                 boolean isFriday = PrayerTimesHelper.isFriday(cal);
+                int maghribHour = 18;
+                try {
+                    String magStr = PrayerTimesHelper.shiftHHMM(times24[4], PrayerTimesHelper.getEffectiveOffsetMinutes(context, 4));
+                    if (magStr != null && magStr.contains(":")) {
+                        maghribHour = Integer.parseInt(magStr.split(":")[0]);
+                    }
+                } catch (Exception ignored) {}
                 for (int pIdx = 0; pIdx < 6; pIdx++) {
+                    if (mutedPrayers.optBoolean(prayerKeys[pIdx], false)) continue;
                     int effOffset = PrayerTimesHelper.getEffectiveOffsetMinutes(context, pIdx);
                     String rawTime = PrayerTimesHelper.shiftHHMM(times24[pIdx], effOffset);
                     if (rawTime == null || !rawTime.contains(":")) continue;
@@ -284,6 +332,9 @@ public class PrayerAlarmReceiver extends BroadcastReceiver {
                     fire.set(java.util.Calendar.MINUTE, m);
                     fire.set(java.util.Calendar.SECOND, 0);
                     fire.set(java.util.Calendar.MILLISECOND, 0);
+                    if (pIdx == 5 && maghribHour >= 12 && h < maghribHour && h < 12) {
+                        fire.add(java.util.Calendar.DAY_OF_MONTH, 1);
+                    }
                     long triggerAt = fire.getTimeInMillis();
 
                     // 10-minute pre-reminder side-edge slide overlay for ALL 6 times (including Sunrise!)
@@ -355,10 +406,23 @@ public class PrayerAlarmReceiver extends BroadcastReceiver {
                     }
                 }
             }
+            }
             // Re-schedule preserved Azkar & Sunnah/Nafl/Khatmah alarms cleanly across next 7 days
             if (!preservedAzkar.isEmpty()) {
                 for (JSONObject az : preservedAzkar) {
                     long tAt = az.optLong("triggerAt", 0L);
+                    if (tAt <= 0L) continue;
+                    if (tAt <= nowMs + 15_000L) {
+                        java.util.Calendar roll = java.util.Calendar.getInstance();
+                        roll.setTimeInMillis(tAt);
+                        int guard = 0;
+                        while (roll.getTimeInMillis() <= nowMs + 15_000L && guard < 12) {
+                            roll.add(java.util.Calendar.DAY_OF_MONTH, 7);
+                            guard++;
+                        }
+                        tAt = roll.getTimeInMillis();
+                        az.put("triggerAt", tAt);
+                    }
                     if (tAt <= nowMs + 15_000L) continue;
                     int azId = az.optInt("id", 2000);
                     String azTitle = az.optString("title", "دين");
@@ -446,18 +510,6 @@ public class PrayerAlarmReceiver extends BroadcastReceiver {
         int piFlags = PendingIntent.FLAG_UPDATE_CURRENT
             | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
         PendingIntent pi = PendingIntent.getBroadcast(context, id, alarmIntent, piFlags);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            try {
-                Intent showIntent = new Intent(context, MainActivity.class);
-                showIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                PendingIntent showPi = PendingIntent.getActivity(context, id + 5000, showIntent, piFlags);
-                AlarmManager.AlarmClockInfo info = new AlarmManager.AlarmClockInfo(triggerAt, showPi);
-                am.setAlarmClock(info, pi);
-                return;
-            } catch (SecurityException ignored) {
-                // Fall through
-            }
-        }
         try {
             AlarmManagerCompat.setExactAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, triggerAt, pi);
         } catch (SecurityException ignored) {
@@ -490,18 +542,6 @@ public class PrayerAlarmReceiver extends BroadcastReceiver {
         int piFlags = PendingIntent.FLAG_UPDATE_CURRENT
             | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
         PendingIntent pi = PendingIntent.getBroadcast(context, id, alarmIntent, piFlags);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            try {
-                Intent showIntent = new Intent(context, MainActivity.class);
-                showIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                PendingIntent showPi = PendingIntent.getActivity(context, id + 5000, showIntent, piFlags);
-                AlarmManager.AlarmClockInfo info = new AlarmManager.AlarmClockInfo(triggerAt, showPi);
-                am.setAlarmClock(info, pi);
-                return;
-            } catch (SecurityException ignored) {
-                // Fall through
-            }
-        }
         try {
             AlarmManagerCompat.setExactAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, triggerAt, pi);
         } catch (SecurityException ignored) {

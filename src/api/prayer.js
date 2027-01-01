@@ -309,6 +309,7 @@ export function syncWidgetPrayerTimes(coords = null, timings = null) {
   const payload = {
     lat: loc.lat,
     lng: loc.lng,
+    isManualCity: Boolean(getManualCity()),
     methodId: getDetectedPrayerMethod(),
     offsetMinutes: getPrayerOffsetMinutes(),
     iqamahMode: getIqamahMode(),
@@ -598,7 +599,8 @@ export async function syncPrayerNotificationsIfEnabled(coords = null) {
     return false;
   }
 
-  const loc = coords || getLastKnownLocation() || CAIRO_COORDS;
+  const loc = coords || getManualCity() || getLastKnownLocation() || CAIRO_COORDS;
+  const isAr = getLang() === 'ar';
   const nowMs = Date.now();
   const alarms = [];
   const prayerDefs = [
@@ -642,70 +644,76 @@ export async function syncPrayerNotificationsIfEnabled(coords = null) {
     const iqamahMode = getIqamahMode();
     const isFriday = targetDate.getDay() === 5;
     if (mainEnabled) {
-    for (let pIdx = 0; pIdx < prayerDefs.length; pIdx++) {
-      const def = prayerDefs[pIdx];
-      if (isPrayerMuted(def.key)) continue;
-      const raw = schedule.timings[def.key];
-      if (!raw) continue;
-      const [h, m] = raw.split(':').map(Number);
-      const fireAt = new Date(targetDate);
-      fireAt.setHours(h, m, 0, 0);
+      let maghribHour = 18;
+      for (let pIdx = 0; pIdx < prayerDefs.length; pIdx++) {
+        const def = prayerDefs[pIdx];
+        if (isPrayerMuted(def.key)) continue;
+        const raw = schedule.timings[def.key];
+        if (!raw) continue;
+        const [h, m] = raw.split(':').map(Number);
+        if (def.key === 'Maghrib') maghribHour = h;
+        const fireAt = new Date(targetDate);
+        fireAt.setHours(h, m, 0, 0);
+        // Post-midnight Isha (e.g. 00:15 in UK/Northern Europe summer) belongs to the night after Maghrib
+        if (def.key === 'Isha' && h < maghribHour && h < 12) {
+          fireAt.setDate(fireAt.getDate() + 1);
+        }
 
-      const isSunrise = def.key === 'Sunrise';
-      const isJummah = def.key === 'Dhuhr' && isFriday;
-      const effLabelKey = isJummah ? 'prayer_jummah' : def.labelKey;
-      const effAr = isJummah ? 'صلاة الجمعة' : def.ar;
-      const effEn = isJummah ? "Jumu'ah" : def.en;
+        const isSunrise = def.key === 'Sunrise';
+        const isJummah = def.key === 'Dhuhr' && isFriday;
+        const effLabelKey = isJummah ? 'prayer_jummah' : def.labelKey;
+        const effAr = isJummah ? 'صلاة الجمعة' : def.ar;
+        const effEn = isJummah ? "Jumu'ah" : def.en;
 
-      // 10-minute side-edge sliding pre-reminder for ALL 6 times (including Sunrise!)
-      const preAtMs = fireAt.getTime() - 10 * 60 * 1000;
-      if (preAtMs > nowMs + 15000) {
-        const pName = t(effLabelKey);
-        alarms.push({
-          id: 3000 + dayOffset * 10 + pIdx,
-          triggerAt: preAtMs,
-          title: `${t('app_name')} — ${pName}`,
-          body: `متبقي ١٠ دقائق على ${effAr}`,
-          isPrayer: false,
-          isPreReminder: true,
-          isSunrise,
-          prayerNameAr: effAr,
-          prayerNameEn: effEn,
-        });
-      }
-
-      if (fireAt.getTime() > nowMs + 15000) {
-        const pName = t(effLabelKey);
-        alarms.push({
-          id: 1000 + dayOffset * 10 + pIdx,
-          triggerAt: fireAt.getTime(),
-          title: `${t('app_name')} — ${pName}`,
-          body: `${t('notif_prayer_time')} ${pName}`,
-          isPrayer: true,
-          isSunrise,
-          prayerNameAr: effAr,
-          prayerNameEn: effEn,
-        });
-      }
-
-      // Iqamah side-edge notification for the 5 obligatory prayers
-      if (!isSunrise) {
-        const iqamahMins = getIqamahDelayForPrayer(def.key, iqamahMode);
-        const iqAtMs = fireAt.getTime() + iqamahMins * 60 * 1000;
-        if (iqAtMs > nowMs + 15000) {
+        // 10-minute side-edge sliding pre-reminder for ALL 6 times (including Sunrise!)
+        const preAtMs = fireAt.getTime() - 10 * 60 * 1000;
+        if (preAtMs > nowMs + 15000) {
+          const pName = t(effLabelKey);
           alarms.push({
-            id: 4000 + dayOffset * 10 + pIdx,
-            triggerAt: iqAtMs,
-            title: `إقامة ${effAr}`,
-            body: `حان الآن وقت إقامة ${effAr}`,
+            id: 3000 + dayOffset * 10 + pIdx,
+            triggerAt: preAtMs,
+            title: `${t('app_name')} — ${pName}`,
+            body: isAr ? `متبقي ١٠ دقائق على ${effAr}` : `10 minutes until ${effEn}`,
             isPrayer: false,
-            isIqamah: true,
+            isPreReminder: true,
+            isSunrise,
             prayerNameAr: effAr,
             prayerNameEn: effEn,
           });
         }
+
+        if (fireAt.getTime() > nowMs + 15000) {
+          const pName = t(effLabelKey);
+          alarms.push({
+            id: 1000 + dayOffset * 10 + pIdx,
+            triggerAt: fireAt.getTime(),
+            title: `${t('app_name')} — ${pName}`,
+            body: `${t('notif_prayer_time')} ${pName}`,
+            isPrayer: true,
+            isSunrise,
+            prayerNameAr: effAr,
+            prayerNameEn: effEn,
+          });
+        }
+
+        // Iqamah side-edge notification for the 5 obligatory prayers
+        if (!isSunrise) {
+          const iqamahMins = getIqamahDelayForPrayer(def.key, iqamahMode);
+          const iqAtMs = fireAt.getTime() + iqamahMins * 60 * 1000;
+          if (iqAtMs > nowMs + 15000) {
+            alarms.push({
+              id: 4000 + dayOffset * 10 + pIdx,
+              triggerAt: iqAtMs,
+              title: isAr ? `إقامة ${effAr}` : `${effEn} Iqamah`,
+              body: isAr ? `حان الآن وقت إقامة ${effAr}` : `Time for ${effEn} Iqamah`,
+              isPrayer: false,
+              isIqamah: true,
+              prayerNameAr: effAr,
+              prayerNameEn: effEn,
+            });
+          }
+        }
       }
-    }
     }
 
     // Morning Azkar (06:45 AM) & Evening Azkar (04:45 PM)
@@ -745,8 +753,8 @@ export async function syncPrayerNotificationsIfEnabled(coords = null) {
         alarms.push({
           id: 5000 + dayOffset * 10 + 1,
           triggerAt: kahfAt.getTime(),
-          title: 'ورد الجمعة • سورة الكهف',
-          body: 'نور ما بين الجمعتين • اضغط لقراءة سورة الكهف',
+          title: isAr ? 'ورد الجمعة • سورة الكهف' : 'Friday Wird • Surah Al-Kahf',
+          body: isAr ? 'نور ما بين الجمعتين • اضغط لقراءة سورة الكهف' : 'Light between two Fridays • Tap to read Surah Al-Kahf',
           isPrayer: false,
           openRoute: '#/quran/18',
         });
@@ -762,8 +770,8 @@ export async function syncPrayerNotificationsIfEnabled(coords = null) {
           alarms.push({
             id: 5000 + dayOffset * 10 + 2,
             triggerAt: fastAt.getTime(),
-            title: `غداً ${tmrFast.ar}`,
-            body: 'لا تنسَ نية الصيام والسحور',
+            title: isAr ? `غداً ${tmrFast.ar}` : `Tomorrow: ${tmrFast.en}`,
+            body: isAr ? 'لا تنسَ نية الصيام والسحور' : "Don't forget your fasting intention & Suhoor",
             isPrayer: false,
           });
         }
@@ -778,8 +786,8 @@ export async function syncPrayerNotificationsIfEnabled(coords = null) {
         alarms.push({
           id: 5000 + dayOffset * 10 + 3,
           triggerAt: duhaAt.getTime(),
-          title: 'حان وقت صلاة الضحى',
-          body: 'صلاة الأوابين • ركعتان صدقة عن كل مفصل',
+          title: isAr ? 'حان وقت صلاة الضحى' : 'Duha Prayer Time',
+          body: isAr ? 'صلاة الأوابين • ركعتان صدقة عن كل مفصل' : 'Prayer of the penitent • Two rakahs of charity',
           isPrayer: false,
         });
       }
@@ -795,8 +803,8 @@ export async function syncPrayerNotificationsIfEnabled(coords = null) {
         alarms.push({
           id: 5000 + dayOffset * 10 + 4,
           triggerAt: qiyamAt.getTime(),
-          title: 'الثلث الأخير من الليل',
-          body: 'وقت قيام الليل والدعاء المستجاب',
+          title: isAr ? 'الثلث الأخير من الليل' : 'Last Third of the Night',
+          body: isAr ? 'وقت قيام الليل والدعاء المستجاب' : 'Time for Qiyam al-Layl & answered supplication',
           isPrayer: false,
         });
       }
@@ -805,13 +813,13 @@ export async function syncPrayerNotificationsIfEnabled(coords = null) {
     if (khatmah?.reminderEnabled && khatmah.reminderTime) {
       const [kh, km] = khatmah.reminderTime.split(':').map(Number);
       const khAt = new Date(targetDate);
-      khAt.setHours(kh || 21, km || 0, 0, 0);
+      khAt.setHours(Number.isFinite(kh) ? kh : 21, Number.isFinite(km) ? km : 0, 0, 0);
       if (khAt.getTime() > nowMs + 15000) {
         alarms.push({
           id: 5000 + dayOffset * 10 + 5,
           triggerAt: khAt.getTime(),
-          title: 'ورد الختمة اليومي',
-          body: 'اضغط لمتابعة وردك اليومي من القرآن الكريم',
+          title: isAr ? 'ورد الختمة اليومي' : 'Daily Khatmah Wird',
+          body: isAr ? 'اضغط لمتابعة وردك اليومي من القرآن الكريم' : 'Tap to continue your daily Quran reading goal',
           isPrayer: false,
           openRoute: '#/quran',
         });
@@ -823,7 +831,11 @@ export async function syncPrayerNotificationsIfEnabled(coords = null) {
     if (Capacitor.Plugins.DeenSystem.setAdhanVoice) {
       await Capacitor.Plugins.DeenSystem.setAdhanVoice({ adhanId: getAdhanVoice() });
     }
-    const res = await Capacitor.Plugins.DeenSystem.scheduleNotifications({ alarms });
+    const res = await Capacitor.Plugins.DeenSystem.scheduleNotifications({
+      alarms,
+      mainEnabled,
+      mutedPrayers: getMutedPrayers(),
+    });
     return Boolean(res?.granted);
   } catch {
     return false;
@@ -1059,6 +1071,7 @@ export function getNextPrayer(timings) {
 
   const now = new Date();
   const nowSeconds = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+  let maghribSeconds = -1;
 
   for (const prayer of prayers) {
     const raw = timings[prayer];
@@ -1067,7 +1080,14 @@ export function getNextPrayer(timings) {
     const [h, m] = timeStr.split(':').map(Number);
     if (!Number.isFinite(h) || !Number.isFinite(m)) continue;
 
-    if (h * 3600 + m * 60 > nowSeconds) {
+    let prayerSec = h * 3600 + m * 60;
+    if (prayer === 'Maghrib') maghribSeconds = prayerSec;
+    // Post-midnight Isha (e.g. 00:15) occurs after Maghrib on the next calendar morning
+    if (prayer === 'Isha' && maghribSeconds >= 0 && prayerSec < maghribSeconds && h < 12) {
+      prayerSec += 86400;
+    }
+
+    if (prayerSec > nowSeconds) {
       return { name: prayer, time: timeStr, tomorrow: false };
     }
   }

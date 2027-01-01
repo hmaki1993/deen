@@ -12,3 +12,5 @@ logcat*.txt
 *.apk
 app-deen.zip
 android/app/src/main/assets/public/
+media/
+releases/

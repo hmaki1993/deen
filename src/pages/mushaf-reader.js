@@ -158,6 +158,12 @@ let stageAnimTimer = null;
 let pendingStageFinish = null;
 let mushafLandscapeMode = false;
 
+function getAyahElements(surahNum, ayahNum, scope = document) {
+  return Array.from(
+    scope.querySelectorAll(`.mushaf-ayah[data-surah="${surahNum}"][data-ayah="${ayahNum}"]`)
+  );
+}
+
 function setMushafOrientation(landscape) {
   mushafLandscapeMode = Boolean(landscape);
   const btn = document.getElementById('btn-mushaf-rotate');
@@ -216,6 +222,14 @@ let warmWindowTimer = null;
 let offlinePrefetchTimer = null;
 let mountDeferredRaf = null;
 let zoomPersistTimer = null;
+let zoomNeighborTimer = null;
+let zoomPillTimer = null;
+let themeSnapRaf = null;
+let pinchResetTimer = null;
+let pinchRafId = null;
+let swipeRafId = null;
+let pressTimer = null;
+let scrubRafId = null;
 let toolsSheetCloseTimer = null;
 
 let selectedAyahData = null;
@@ -470,8 +484,7 @@ function updateMushafChromeMeta(pageNum, pageData) {
 
   const slider = document.getElementById('mushaf-page-slider');
   if (slider && document.activeElement !== slider) {
-    const surahNum = getSurahMetaForPage(pageNum)?.number || activeSurahNum || 1;
-    slider.value = String(surahNum);
+    slider.value = String(pageNum);
   }
   const pagePill = document.getElementById('mushaf-bottom-page-label');
   if (pagePill) {
@@ -760,7 +773,7 @@ function updateInstantChromeForPage(pageNum) {
   }
   const slider = document.getElementById('mushaf-page-slider');
   if (slider && document.activeElement !== slider) {
-    slider.value = String(surahMeta?.number || activeSurahNum || 1);
+    slider.value = String(pageNum);
   }
   const pagePill = document.getElementById('mushaf-bottom-page-label');
   if (pagePill) {
@@ -903,7 +916,7 @@ function cachePageLocally(pageNum, data, edition = getActiveEdition()) {
   }
 }
 
-export async function render(container, surahNumber, targetAyahNumber = null) {
+export async function render(container, surahNumber, targetAyahNumber = null, startInMemorize = false) {
   cleanup();
   isMounted = true;
 
@@ -965,7 +978,7 @@ export async function render(container, surahNumber, targetAyahNumber = null) {
           <button id="btn-mushaf-rotate" class="icon-btn" aria-label="${isAr ? 'تدوير المصحف' : 'Rotate Mushaf'}" title="${isAr ? 'تدوير المصحف' : 'Rotate Mushaf'}">
             <span class="mushaf-icon-mask" style="-webkit-mask-image: url('${rotateScreenIconUrl}'); mask-image: url('${rotateScreenIconUrl}');" aria-hidden="true"></span>
           </button>
-          <button id="btn-mushaf-appearance" class="icon-btn" aria-label="Appearance" title="${isAr ? 'مظهر المصحف' : 'Mushaf Appearance'}">
+          <button id="btn-mushaf-appearance" class="icon-btn" aria-label="${isAr ? 'مظهر المصحف' : 'Appearance'}" title="${isAr ? 'مظهر المصحف' : 'Mushaf Appearance'}">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
           </button>
           <button id="btn-switch-read" class="icon-btn" aria-label="${t('quran_memorize')}" title="${t('quran_memorize')}">
@@ -1003,7 +1016,7 @@ export async function render(container, surahNumber, targetAyahNumber = null) {
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
         </button>
         <div class="mushaf-scrubber-wrap">
-          <input type="range" id="mushaf-page-slider" class="mushaf-page-slider" min="1" max="114" value="${getSurahMetaForPage(activePageNum)?.number || activeSurahNum || 1}" dir="rtl" aria-label="${isAr ? 'الانتقال إلى سورة' : 'Jump to surah'}" />
+          <input type="range" id="mushaf-page-slider" class="mushaf-page-slider" min="1" max="604" value="${activePageNum}" dir="rtl" aria-label="${isAr ? 'الانتقال إلى صفحة' : 'Jump to page'}" />
           <span class="mushaf-bottom-page-label" id="mushaf-bottom-page-label" dir="${dir}">${isAr ? `${toArabicNum(activePageNum)} / ${toArabicNum(604)}` : `${activePageNum} / 604`}</span>
         </div>
         <button id="mushaf-next-page" class="mushaf-nav-btn" type="button" aria-label="${isAr ? 'الصفحة التالية' : 'Next Page'}">
@@ -1277,9 +1290,9 @@ export async function render(container, surahNumber, targetAyahNumber = null) {
     }, 1400);
   }
 
-  // Resume parental lock session automatically if active for this surah
+  // Resume parental lock session automatically if active for this surah (or explicit /memorize route)
   const savedLock = getParentalLock();
-  if (savedLock && savedLock.surahNumber === activeSurahNum) {
+  if (startInMemorize || (savedLock && savedLock.surahNumber === activeSurahNum)) {
     setTimeout(() => {
       if (isMounted && !isMemorizeMode) {
         toggleMemorizeMode(true);
@@ -1304,7 +1317,6 @@ function bindHeaderAndModalEvents(container) {
   // Mushaf Appearance & Quick Tools Bottom Sheet (Apple Books inspired, 0ms instant)
   const toolsSheet = document.getElementById('mushaf-tools-sheet');
   let toolsSheetOpenedAt = 0;
-  let themeSnapRaf = null;
   const runInstantThemeSnap = (fn) => {
     const root = document.documentElement;
     root.classList.add('theme-switching');
@@ -1349,7 +1361,11 @@ function bindHeaderAndModalEvents(container) {
       }
     }, 130);
   };
-  document.getElementById('btn-mushaf-appearance')?.addEventListener('pointerdown', openToolsSheet);
+  const appearanceBtn = document.getElementById('btn-mushaf-appearance');
+  appearanceBtn?.addEventListener('pointerdown', openToolsSheet);
+  appearanceBtn?.addEventListener('click', (e) => {
+    if (e.detail === 0) openToolsSheet(e);
+  });
   const sheetBackdrop = document.getElementById('mushaf-sheet-backdrop');
   sheetBackdrop?.addEventListener('pointerdown', closeToolsSheet);
   sheetBackdrop?.addEventListener('click', closeToolsSheet);
@@ -1367,6 +1383,10 @@ function bindHeaderAndModalEvents(container) {
     jumperSheet.classList.add('hidden');
   };
   document.getElementById('mushaf-title-trigger')?.addEventListener('click', () => {
+    if (isMemorizeMode && isParentalLocked) {
+      showPinModal('unlock');
+      return;
+    }
     if (!jumperSheet || !jumperList) return;
     const isArLang = getLang() === 'ar';
     if (!jumperList.dataset.populated) {
@@ -1419,7 +1439,11 @@ function bindHeaderAndModalEvents(container) {
   document.getElementById('mushaf-jumper-backdrop')?.addEventListener('click', closeJumper);
   const goJumpPage = () => {
     const val = parseInt(jumperInput?.value, 10);
-    if (!Number.isFinite(val) || val < 1 || val > 604) return;
+    if (!Number.isFinite(val) || val < 1 || val > 604) {
+      const isArLang = getLang() === 'ar';
+      showToast(isArLang ? 'أدخل رقم صفحة بين ١ و ٦٠٤' : 'Enter a page between 1 and 604', 'error', 1800);
+      return;
+    }
     closeJumper();
     jumpToMushafPage(val, false);
   };
@@ -1466,7 +1490,6 @@ function bindHeaderAndModalEvents(container) {
     setTimeout(() => {
       try {
         document.fonts.load('400 18px "Uthmanic Hafs"', 'بِسْمِ');
-        document.fonts.load('400 18px "Scheherazade Quran"', 'بِسْمِ');
       } catch {}
     }, 300);
   }
@@ -1528,33 +1551,31 @@ function bindHeaderAndModalEvents(container) {
 
   if (pageSlider) {
     let isScrubbing = false;
-    let scrubRafId = null;
-    let pendingScrubSurah = getSurahMetaForPage(activePageNum)?.number || activeSurahNum || 1;
+    let pendingScrubPage = activePageNum;
 
     const renderScrubFrame = () => {
       scrubRafId = null;
-      const surahNum = Math.min(114, Math.max(1, pendingScrubSurah));
-      const startPage = getSurahStartPage(surahNum);
+      const targetPage = Math.min(604, Math.max(1, pendingScrubPage));
       const isAr = getLang() === 'ar';
-      const surahMeta = getSurahMeta(surahNum);
-      const juz = getJuzForPage(startPage);
-      const surahTitle = isAr ? surahMeta.name : surahMeta.englishName;
-      const pageStr = isAr ? `ص ${toArabicNum(startPage)}` : `P. ${startPage}`;
+      const surahMeta = getSurahMetaForPage(targetPage);
+      const juz = getJuzForPage(targetPage);
+      const surahTitle = surahMeta ? (isAr ? surahMeta.name : surahMeta.englishName) : '';
+      const pageStr = isAr ? `ص ${toArabicNum(targetPage)}` : `P. ${targetPage}`;
       const juzStr = isAr ? `${t('quran_juz')} ${toArabicNum(juz)}` : `${t('quran_juz')} ${juz}`;
 
       if (pageLabel) {
         pageLabel.textContent = isAr
-          ? `${toArabicNum(surahNum)} / ${toArabicNum(114)}`
-          : `${surahNum} / 114`;
+          ? `${toArabicNum(targetPage)} / ${toArabicNum(604)}`
+          : `${targetPage} / 604`;
       }
-      if (titleEl) {
+      if (titleEl && surahTitle) {
         titleEl.textContent = surahTitle;
       }
       if (subEl) {
         subEl.textContent = `${pageStr} • ${juzStr}`;
       }
       if (scrubSurahEl) {
-        scrubSurahEl.textContent = surahTitle;
+        scrubSurahEl.textContent = surahTitle || pageStr;
       }
       if (scrubMetaEl) {
         scrubMetaEl.textContent = `${pageStr} • ${juzStr}`;
@@ -1569,22 +1590,25 @@ function bindHeaderAndModalEvents(container) {
         scrubRafId = null;
       }
       if (scrubPreview) scrubPreview.classList.remove('visible');
-      const targetSurah = Math.min(114, Math.max(1, parseInt(pageSlider.value, 10) || pendingScrubSurah));
-      const targetPage = getSurahStartPage(targetSurah);
+      if (isMemorizeMode && isParentalLocked) {
+        pageSlider.value = String(activePageNum);
+        showPinModal('unlock');
+        return;
+      }
+      const targetPage = Math.min(604, Math.max(1, parseInt(pageSlider.value, 10) || pendingScrubPage));
       if (isMounted) {
-        activeSurahNum = targetSurah;
+        const meta = getSurahMetaForPage(targetPage);
+        if (meta?.number) activeSurahNum = meta.number;
         jumpToMushafPage(targetPage, false);
-        requestAnimationFrame(() => {
-          const firstAyahEl = document.getElementById(`ayah-${targetSurah}-1`);
-          if (firstAyahEl) {
-            firstAyahEl.scrollIntoView({ behavior: 'auto', block: 'center', inline: 'nearest' });
-          }
-        });
       }
     };
 
     pageSlider.addEventListener('input', () => {
-      pendingScrubSurah = parseInt(pageSlider.value, 10) || 1;
+      if (isMemorizeMode && isParentalLocked) {
+        pageSlider.value = String(activePageNum);
+        return;
+      }
+      pendingScrubPage = parseInt(pageSlider.value, 10) || activePageNum;
       if (!isScrubbing) {
         isScrubbing = true;
         if (scrubPreview) scrubPreview.classList.add('visible');
@@ -1605,6 +1629,10 @@ function bindHeaderAndModalEvents(container) {
     if (!btn) return;
     let lastHandledAt = 0;
     const stepPage = () => {
+      if (isMemorizeMode && isParentalLocked) {
+        showPinModal('unlock');
+        return;
+      }
       const target = activePageNum + delta;
       if (target >= 1 && target <= 604) {
         animateStageToNeighbor(delta, 200);
@@ -1638,7 +1666,6 @@ function bindHeaderAndModalEvents(container) {
     }
   } catch {}
 
-  let zoomPillTimer = null;
   let lastZoomPillPct = -1;
   const hideZoomPill = (delayMs = 0) => {
     if (zoomPillTimer) {
@@ -1735,8 +1762,6 @@ function bindHeaderAndModalEvents(container) {
     if (inBtn) inBtn.disabled = zoomVal >= MUSHAF_ZOOM_MAX - 0.01;
   };
 
-  let zoomNeighborTimer = null;
-
   const applyMushafZoom = (nextZoom, { showPill = false, persist = true } = {}) => {
     const clamped = Math.max(MUSHAF_ZOOM_MIN, Math.min(MUSHAF_ZOOM_MAX, Number(nextZoom) || 1.0));
     mushafZoom = MUSHAF_ZOOM_STOPS[nearestZoomStopIdx(clamped)];
@@ -1762,7 +1787,7 @@ function bindHeaderAndModalEvents(container) {
       }, 220);
     }
 
-    const isLand = window.matchMedia('(orientation: landscape)').matches;
+    const isLand = window.matchMedia('(orientation: landscape) and (max-height: 599px)').matches;
     const updateSingleSlot = (pageEl) => {
       if (!pageEl || !pageEl.dataset.loaded) return;
       if (isFit) {
@@ -2064,7 +2089,6 @@ function bindHeaderAndModalEvents(container) {
  */
 function setupDelegatedViewportEvents(viewport) {
   const stage = document.getElementById('mushaf-stage');
-  let pressTimer = null;
   let isLongPress = false;
   let gestureMode = 'idle'; // 'idle' | 'swipe' | 'vertical' | 'pinch'
   let touchStartPos = null;
@@ -2078,7 +2102,6 @@ function setupDelegatedViewportEvents(viewport) {
   let swipeLastTime = 0;
   let swipeStartTime = 0;
   let swipeVelocity = 0;
-  let swipeRafId = null;
 
   // Continuous pinch-to-zoom state
   let pinchSessionBlocked = false;
@@ -2087,8 +2110,6 @@ function setupDelegatedViewportEvents(viewport) {
   let pinchTargetZoom = 1.0;
   let pinchVisualScale = 1.0;
   let pinchSmoothedScale = 1.0;
-  let pinchRafId = null;
-  let pinchResetTimer = null;
   let pinchTargetInner = null;
   let pinchTargetPage = null;
   let pinchAnchorViewportY = 0;
@@ -2769,16 +2790,25 @@ function autoFitMushafPage(wrapper, computeBaseOnly = false, fastRotationPass = 
     result = applySize(mathSz);
     let curPx = mathSz;
 
-    // If synchronous layout is already live and overflowing, shrink proportionally in at most 2 steps
+    // If synchronous layout is already live and overflowing (vertically OR horizontally), shrink proportionally
     const initialH = getContentH();
-    if (initialH > frameMaxH && initialH < frameMaxH * 3) {
-      const r1 = Math.sqrt((frameMaxH - 12) / initialH);
-      curPx = Math.max(13.5, Math.min(curPx - 0.4, curPx * r1 * 0.98));
+    const horizOverflow = Boolean(fifteenEl && fifteenEl.clientWidth > 0 && fifteenEl.scrollWidth > fifteenEl.clientWidth + 1);
+    if ((initialH > frameMaxH && initialH < frameMaxH * 3) || horizOverflow) {
+      let ratio = initialH > frameMaxH ? Math.sqrt((frameMaxH - 12) / initialH) : 1;
+      if (horizOverflow) {
+        const hr = (fifteenEl.clientWidth - 2) / Math.max(1, fifteenEl.scrollWidth);
+        ratio = Math.min(ratio, hr);
+      }
+      curPx = Math.max(13.2, Math.min(curPx - 0.4, curPx * ratio * 0.98));
       result = applySize(curPx);
       const h2 = getContentH();
-      if (h2 > frameMaxH && h2 < initialH) {
-        const r2 = Math.sqrt((frameMaxH - 12) / h2);
-        curPx = Math.max(13.2, Math.min(curPx - 0.3, curPx * r2 * 0.985));
+      const horiz2 = Boolean(fifteenEl && fifteenEl.clientWidth > 0 && fifteenEl.scrollWidth > fifteenEl.clientWidth + 1);
+      if ((h2 > frameMaxH && h2 < initialH) || horiz2) {
+        let r2 = h2 > frameMaxH ? Math.sqrt((frameMaxH - 12) / h2) : 1;
+        if (horiz2) {
+          r2 = Math.min(r2, (fifteenEl.clientWidth - 2) / Math.max(1, fifteenEl.scrollWidth));
+        }
+        curPx = Math.max(13.0, Math.min(curPx - 0.3, curPx * r2 * 0.98));
         result = applySize(curPx);
       }
     }
@@ -3019,6 +3049,9 @@ function renderMushafPageIntoWrapper(pageNum, wrapper, pageData) {
 
   if (pageNum === activePageNum) {
     syncActivePageContext(pageNum);
+    if (audioPlayer.isPlaying && audioPlayer.currentAyah) {
+      window.__deenReapplyAyahHighlight?.();
+    }
   }
 
   if (isMemorizeMode && pageNum === activePageNum) {
@@ -3147,69 +3180,84 @@ function toggleMemorizeMode(forceOpen = false) {
 
   pageAyahs = getCachedPageLocal(activePageNum)?.ayahs || [];
 
-  if (isMemorizeMode) {
-    audioPlayer.isBlocked = true;
-    audioPlayer.stop();
-    if (player) player.classList.add('hidden');
-    if (btn) btn.classList.add('icon-btn--recording');
-    if (dock) dock.classList.remove('hidden');
+    if (isMemorizeMode) {
+      audioPlayer.isBlocked = true;
+      audioPlayer.stop();
+      if (player) player.classList.add('hidden');
+      if (btn) btn.classList.add('icon-btn--recording');
+      if (dock) dock.classList.remove('hidden');
 
-    if (viewport) {
-      viewport.style.overflowX = 'hidden';
-      viewport.style.scrollSnapType = 'none';
-    }
+      if (viewport) {
+        viewport.style.overflowX = 'hidden';
+        viewport.style.scrollSnapType = 'none';
+      }
 
-    const savedLock = getParentalLock();
-    if (savedLock && savedLock.surahNumber === activeSurahNum) {
-      isParentalLocked = true;
-      currentMemorizeIndex = Math.min(savedLock.ayahIndex || 0, Math.max(0, pageAyahs.length - 1));
-      updateLockUI();
+      // If page was rendered in 15-line mode (multi-span ayahs), re-render cleanly into single-span reading DOM first
+      const currSlot = stageSlots.curr || document.getElementById(`page-wrapper-${activePageNum}`);
+      if (currSlot && currSlot.querySelector('.mushaf-15lines')) {
+        const cachedPageData = getCachedPageLocal(activePageNum) || getPageSync(activePageNum);
+        if (cachedPageData) {
+          renderMushafPageIntoWrapper(activePageNum, currSlot, cachedPageData);
+        }
+      }
+
+      const savedLock = getParentalLock();
+      if (savedLock && savedLock.surahNumber === activeSurahNum) {
+        isParentalLocked = true;
+        currentMemorizeIndex = Math.min(savedLock.ayahIndex || 0, Math.max(0, pageAyahs.length - 1));
+        updateLockUI();
+      } else {
+        // Start at the first ayah of the active surah on this page (important for Juz Amma multi-surah pages!)
+        const surahStartIdx = pageAyahs.findIndex((a) => a.surah.number === activeSurahNum);
+        currentMemorizeIndex = surahStartIdx >= 0 ? surahStartIdx : 0;
+      }
+
+      revealedWordCount = 0;
+      sessionSpokenOffset = 0;
+      lastObservedSpokenCount = 0;
+      sessionMaxTargetReached = 0;
+
+      prepareActivePageWordsForMemorize();
+      buildSessionTargets();
+      syncMemorizeVisibility();
+      document.body.classList.remove('memorize-revealed');
+
+      updateMicUI(false);
+      updateMemorizeUI();
     } else {
-      // Start at the first ayah of the active surah on this page (important for Juz Amma multi-surah pages!)
-      const surahStartIdx = pageAyahs.findIndex((a) => a.surah.number === activeSurahNum);
-      currentMemorizeIndex = surahStartIdx >= 0 ? surahStartIdx : 0;
-    }
+      stopListening();
+      audioPlayer.isBlocked = false;
+      if (btn) btn.classList.remove('icon-btn--recording');
+      if (dock) dock.classList.add('hidden');
 
-    revealedWordCount = 0;
-    sessionSpokenOffset = 0;
-    lastObservedSpokenCount = 0;
-    sessionMaxTargetReached = 0;
+      if (viewport) {
+        viewport.style.overflowX = '';
+        viewport.style.scrollSnapType = '';
+      }
 
-    prepareActivePageWordsForMemorize();
-    buildSessionTargets();
-    syncMemorizeVisibility();
-    document.body.classList.remove('memorize-revealed');
-
-    updateMicUI(false);
-    updateMemorizeUI();
-  } else {
-    stopListening();
-    audioPlayer.isBlocked = false;
-    if (btn) btn.classList.remove('icon-btn--recording');
-    if (dock) dock.classList.add('hidden');
-
-    if (viewport) {
-      viewport.style.overflowX = '';
-      viewport.style.scrollSnapType = '';
-    }
-
-    unwrapAllMushafWords();
-    // Restore Tajweed colors if Tajweed edition is active (since unwrapWordsInElement restores plain text!)
-    const activeStyle = document.querySelector('.page--mushaf-reader')?.dataset?.mushafStyle;
-    if (isTajweedStyle(activeStyle)) {
-      document.querySelectorAll('.mushaf-ayah-body').forEach((bodyEl) => {
-        delete bodyEl.dataset.tajweed;
-        const raw = bodyEl.dataset.rawText ?? bodyEl.textContent ?? '';
-        bodyEl.innerHTML = formatAyahTajweedHtml(raw);
-        bodyEl.dataset.tajweed = '1';
+      unwrapAllMushafWords();
+      // Re-render current page cleanly back into reading mode (restores 15-line layout & Tajweed spans)
+      const currSlot = stageSlots.curr || document.getElementById(`page-wrapper-${activePageNum}`);
+      const cachedPageData = getCachedPageLocal(activePageNum) || getPageSync(activePageNum);
+      if (currSlot && cachedPageData) {
+        renderMushafPageIntoWrapper(activePageNum, currSlot, cachedPageData);
+      } else {
+        const activeStyle = document.querySelector('.page--mushaf-reader')?.dataset?.mushafStyle;
+        if (isTajweedStyle(activeStyle)) {
+          document.querySelectorAll('.mushaf-ayah-body').forEach((bodyEl) => {
+            delete bodyEl.dataset.tajweed;
+            const raw = bodyEl.dataset.rawText ?? bodyEl.textContent ?? '';
+            bodyEl.innerHTML = formatAyahTajweedHtml(raw);
+            bodyEl.dataset.tajweed = '1';
+          });
+        }
+      }
+      document.querySelectorAll('.mushaf-ayah').forEach((el) => {
+        el.classList.remove('ayah-active-memorize', 'mushaf-ayah--hidden');
       });
+      lastActiveMemorizeEl = null;
+      document.body.classList.remove('memorize-revealed', 'memorize-listening');
     }
-    document.querySelectorAll('.mushaf-ayah').forEach((el) => {
-      el.classList.remove('ayah-active-memorize', 'mushaf-ayah--hidden');
-    });
-    lastActiveMemorizeEl = null;
-    document.body.classList.remove('memorize-revealed', 'memorize-listening');
-  }
 }
 
 function buildSessionTargets() {
@@ -3783,9 +3831,16 @@ function syncMemorizeVisibility() {
 
 function showAyahMenu(clientX, clientY, ayahEl) {
   clearSearchSpotlight();
-  if (lastSelectedAyahEl) lastSelectedAyahEl.classList.remove('ayah-selected');
+  if (lastSelectedAyahEl) {
+    getAyahElements(
+      parseInt(lastSelectedAyahEl.dataset.surah, 10),
+      parseInt(lastSelectedAyahEl.dataset.ayah, 10)
+    ).forEach((el) => el.classList.remove('ayah-selected'));
+  }
   if (lastSelectedContainerEl) lastSelectedContainerEl.classList.remove('mushaf-has-focus');
-  ayahEl.classList.add('ayah-selected');
+  const selSurah = parseInt(ayahEl.dataset.surah, 10);
+  const selAyah = parseInt(ayahEl.dataset.ayah, 10);
+  getAyahElements(selSurah, selAyah).forEach((el) => el.classList.add('ayah-selected'));
   lastSelectedAyahEl = ayahEl;
   const containerEl = ayahEl.closest('.mushaf-text-container');
   if (containerEl) {
@@ -3901,7 +3956,10 @@ function hideAyahMenu() {
   if (!menu) return;
   menu.classList.remove('active');
   if (lastSelectedAyahEl) {
-    lastSelectedAyahEl.classList.remove('ayah-selected');
+    getAyahElements(
+      parseInt(lastSelectedAyahEl.dataset.surah, 10),
+      parseInt(lastSelectedAyahEl.dataset.ayah, 10)
+    ).forEach((el) => el.classList.remove('ayah-selected'));
     lastSelectedAyahEl = null;
   }
   if (lastSelectedContainerEl) {
@@ -3964,7 +4022,7 @@ function initContextMenuEvents() {
     const alreadyMarked = isBookmarked(data.surahNum, data.ayahNum);
     if (alreadyMarked) {
       removeBookmark(data.surahNum, data.ayahNum);
-      data.el?.classList.remove('ayah-bookmarked');
+      getAyahElements(data.surahNum, data.ayahNum).forEach((el) => el.classList.remove('ayah-bookmarked'));
       updateHeaderBookmarkState(activePageNum);
       showToast(t('quran_bookmark_removed'), 'info', 1800);
       if (navigator.vibrate) {
@@ -3974,7 +4032,7 @@ function initContextMenuEvents() {
     }
 
     const snippet = data.text.length > 42 ? `${data.text.substring(0, 42)}...` : data.text;
-    data.el?.classList.add('ayah-bookmarked');
+    getAyahElements(data.surahNum, data.ayahNum).forEach((el) => el.classList.add('ayah-bookmarked'));
 
     saveLastRead(data.surahNum, data.surahName, data.ayahNum, snippet, activePageNum, true);
     addBookmark(data.surahNum, data.surahName, data.ayahNum, snippet, activePageNum);
@@ -4051,10 +4109,15 @@ function initContextMenuEvents() {
   };
 
   document.getElementById('btn-mushaf-rotate')?.addEventListener('click', () => {
-    setMushafOrientation(!mushafLandscapeMode);
+    const currentlyLand = window.matchMedia?.('(orientation: landscape)')?.matches;
+    setMushafOrientation(typeof currentlyLand === 'boolean' ? !currentlyLand : !mushafLandscapeMode);
   });
 
   document.getElementById('btn-mushaf-bookmarks')?.addEventListener('click', () => {
+    if (isMemorizeMode && isParentalLocked) {
+      showPinModal('unlock');
+      return;
+    }
     if (!bookmarksSheet) return;
     renderBookmarksSheetList();
     bookmarksSheet.classList.remove('hidden');
@@ -4075,7 +4138,7 @@ function initContextMenuEvents() {
     const snippet = cleanText.length > 42 ? `${cleanText.substring(0, 42)}...` : cleanText;
     addBookmark(firstAyah.surah.number, firstAyah.surah.name, firstAyah.numberInSurah, snippet, activePageNum);
     saveLastRead(firstAyah.surah.number, firstAyah.surah.name, firstAyah.numberInSurah, snippet, activePageNum, true);
-    document.getElementById(`ayah-${firstAyah.surah.number}-${firstAyah.numberInSurah}`)?.classList.add('ayah-bookmarked');
+    getAyahElements(firstAyah.surah.number, firstAyah.numberInSurah).forEach((el) => el.classList.add('ayah-bookmarked'));
     updateHeaderBookmarkState(activePageNum);
     renderBookmarksSheetList();
     showToast(t('quran_bookmarked'), 'success', 1800);
@@ -4088,7 +4151,7 @@ function initContextMenuEvents() {
       const sNum = parseInt(delBtn.dataset.surah, 10);
       const aNum = parseInt(delBtn.dataset.ayah, 10);
       removeBookmark(sNum, aNum);
-      document.getElementById(`ayah-${sNum}-${aNum}`)?.classList.remove('ayah-bookmarked');
+      getAyahElements(sNum, aNum).forEach((el) => el.classList.remove('ayah-bookmarked'));
       updateHeaderBookmarkState(activePageNum);
       renderBookmarksSheetList();
       showToast(t('quran_bookmark_removed'), 'info', 1600);
@@ -4398,9 +4461,10 @@ function initContextMenuEvents() {
     hideAyahMenu();
     if (!data) return;
     const formatted = formatShareText(data);
+    let copied = false;
     try {
       await navigator.clipboard.writeText(formatted);
-      showToast(getLang() === 'ar' ? 'تم نسخ الآية' : 'Ayah copied', 'success', 1800);
+      copied = true;
     } catch {
       const ta = document.createElement('textarea');
       ta.value = formatted;
@@ -4408,10 +4472,16 @@ function initContextMenuEvents() {
       ta.style.opacity = '0';
       document.body.appendChild(ta);
       ta.select();
-      try { document.execCommand('copy'); } catch {}
+      try { copied = Boolean(document.execCommand('copy')); } catch {}
       ta.remove();
-      showToast(getLang() === 'ar' ? 'تم نسخ الآية' : 'Ayah copied', 'success', 1800);
     }
+    showToast(
+      copied
+        ? (getLang() === 'ar' ? 'تم نسخ الآية' : 'Ayah copied')
+        : (getLang() === 'ar' ? 'تعذر النسخ' : 'Copy failed'),
+      copied ? 'success' : 'error',
+      1800
+    );
   });
 }
 
@@ -4452,6 +4522,39 @@ export function cleanup() {
   if (zoomPersistTimer) {
     clearTimeout(zoomPersistTimer);
     zoomPersistTimer = null;
+  }
+  if (zoomNeighborTimer) {
+    clearTimeout(zoomNeighborTimer);
+    zoomNeighborTimer = null;
+  }
+  if (zoomPillTimer) {
+    clearTimeout(zoomPillTimer);
+    zoomPillTimer = null;
+  }
+  if (themeSnapRaf) {
+    cancelAnimationFrame(themeSnapRaf);
+    themeSnapRaf = null;
+    document.documentElement.classList.remove('theme-switching');
+  }
+  if (pinchResetTimer) {
+    clearTimeout(pinchResetTimer);
+    pinchResetTimer = null;
+  }
+  if (pinchRafId) {
+    cancelAnimationFrame(pinchRafId);
+    pinchRafId = null;
+  }
+  if (swipeRafId) {
+    cancelAnimationFrame(swipeRafId);
+    swipeRafId = null;
+  }
+  if (pressTimer) {
+    clearTimeout(pressTimer);
+    pressTimer = null;
+  }
+  if (scrubRafId) {
+    cancelAnimationFrame(scrubRafId);
+    scrubRafId = null;
   }
   if (toolsSheetCloseTimer) {
     clearTimeout(toolsSheetCloseTimer);

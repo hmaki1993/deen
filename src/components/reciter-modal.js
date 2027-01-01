@@ -61,6 +61,9 @@ function toggleReciterPreview(reciterId, btn) {
       audioPlayer.pause();
     } catch {}
   }
+  try {
+    window.dispatchEvent(new CustomEvent('deen:stop-story-audio'));
+  } catch {}
 
   const url = getReciterPreviewUrl(reciterId);
   if (!url) {
@@ -270,10 +273,11 @@ export function initReciterModalEvents(onReciterChanged) {
   );
 
   list?.addEventListener('click', (e) => {
-    if (didDrag || performance.now() - lastReciterScrollAt < 160) {
+    if (e.detail > 0 && (didDrag || performance.now() - lastReciterScrollAt < 160)) {
       didDrag = false;
       return;
     }
+    didDrag = false;
 
     const previewBtn = e.target.closest('.reciter-preview-btn');
     if (previewBtn) {

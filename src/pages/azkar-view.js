@@ -5,7 +5,7 @@
 
 import { t, getLang } from '../i18n/index.js';
 import { getAzkarByCategory } from '../api/azkar.js';
-import { renderZikrCard, initZikrCounters } from '../components/zikr-card.js';
+import { renderZikrCard, initZikrCounters, cleanupZikrCounters } from '../components/zikr-card.js';
 import {
   getAzkarProgress,
   saveAzkarProgress,
@@ -17,7 +17,25 @@ import {
 import { formatNum, escapeHtml } from '../utils/helpers.js';
 import { showToast } from '../utils/toast.js';
 
+let activeResetArmTimer = null;
+let pendingDeleteId = null;
+let pendingDeleteTimer = null;
+
+export function cleanup() {
+  cleanupZikrCounters();
+  if (activeResetArmTimer) {
+    clearTimeout(activeResetArmTimer);
+    activeResetArmTimer = null;
+  }
+  if (pendingDeleteTimer) {
+    clearTimeout(pendingDeleteTimer);
+    pendingDeleteTimer = null;
+  }
+  pendingDeleteId = null;
+}
+
 function renderPersonalDuasPage(container) {
+  cleanup();
   const duas = getPersonalDuas();
   const savedProgress = getAzkarProgress('my-duas');
   const totalCount = duas.length;
@@ -47,6 +65,7 @@ function renderPersonalDuasPage(container) {
           id="personal-dua-text"
           class="personal-dua-input"
           rows="2"
+          maxlength="1000"
           placeholder="${t('my_duas_placeholder')}"
         ></textarea>
         <div class="personal-dua-form__row">
@@ -94,6 +113,7 @@ function renderPersonalDuasPage(container) {
                       textAr: escapeHtml(d.text),
                       textEn: '',
                       isEn: false,
+                      dir: 'auto',
                       count: d.count || 1,
                       reference: d.note ? escapeHtml(d.note) : '',
                     },
@@ -103,7 +123,7 @@ function renderPersonalDuasPage(container) {
                   );
                   return `<div class="personal-dua-item">
                     ${cardHtml}
-                    <button type="button" class="personal-dua-del" data-del-dua="${escapeHtml(d.id)}" aria-label="${t('cancel')}">×</button>
+                    <button type="button" class="personal-dua-del" data-del-dua="${escapeHtml(d.id)}" aria-label="${getLang() === 'ar' ? 'حذف الدعاء' : 'Delete dua'}">×</button>
                   </div>`;
                 })
                 .join('')
@@ -139,6 +159,24 @@ function renderPersonalDuasPage(container) {
     if (!delBtn) return;
     e.stopPropagation();
     const duaId = delBtn.dataset.delDua;
+    if (pendingDeleteId !== duaId) {
+      pendingDeleteId = duaId;
+      delBtn.classList.add('is-confirming');
+      delBtn.textContent = getLang() === 'ar' ? 'تأكيد' : 'Sure?';
+      if (pendingDeleteTimer) clearTimeout(pendingDeleteTimer);
+      pendingDeleteTimer = setTimeout(() => {
+        pendingDeleteId = null;
+        pendingDeleteTimer = null;
+        delBtn.classList.remove('is-confirming');
+        delBtn.textContent = '×';
+      }, 2600);
+      return;
+    }
+    if (pendingDeleteTimer) {
+      clearTimeout(pendingDeleteTimer);
+      pendingDeleteTimer = null;
+    }
+    pendingDeleteId = null;
     removePersonalDua(duaId);
     const prog = { ...getAzkarProgress('my-duas') };
     delete prog[duaId];
@@ -163,20 +201,21 @@ function renderPersonalDuasPage(container) {
   }
 
   let resetArmed = false;
-  let resetArmTimer = null;
   const resetBtn = document.getElementById('azkar-reset-all');
   resetBtn?.addEventListener('click', () => {
     if (!resetArmed) {
       resetArmed = true;
       resetBtn.classList.add('btn--danger');
       showToast(getLang() === 'ar' ? 'اضغط مرة أخرى لتأكيد التصفير' : 'Tap again to confirm reset', 'info', 2200);
-      resetArmTimer = setTimeout(() => {
+      activeResetArmTimer = setTimeout(() => {
+        activeResetArmTimer = null;
         resetArmed = false;
         resetBtn.classList.remove('btn--danger');
       }, 2600);
       return;
     }
-    clearTimeout(resetArmTimer);
+    clearTimeout(activeResetArmTimer);
+    activeResetArmTimer = null;
     resetArmed = false;
     resetAzkarProgress('my-duas');
     showToast(t('azkar_reset_done'), 'info', 1800);
@@ -185,6 +224,7 @@ function renderPersonalDuasPage(container) {
 }
 
 export function render(container, categoryId) {
+  cleanup();
   if (categoryId === 'my-duas') {
     renderPersonalDuasPage(container);
     return;
@@ -255,20 +295,21 @@ export function render(container, categoryId) {
   initZikrCounters(categoryId, updateProgressBar);
 
   let resetArmed = false;
-  let resetArmTimer = null;
   const resetBtn = document.getElementById('azkar-reset-all');
   resetBtn?.addEventListener('click', () => {
     if (!resetArmed) {
       resetArmed = true;
       resetBtn.classList.add('btn--danger');
       showToast(getLang() === 'ar' ? 'اضغط مرة أخرى لتأكيد التصفير' : 'Tap again to confirm reset', 'info', 2200);
-      resetArmTimer = setTimeout(() => {
+      activeResetArmTimer = setTimeout(() => {
+        activeResetArmTimer = null;
         resetArmed = false;
         resetBtn.classList.remove('btn--danger');
       }, 2600);
       return;
     }
-    clearTimeout(resetArmTimer);
+    clearTimeout(activeResetArmTimer);
+    activeResetArmTimer = null;
     resetArmed = false;
     resetAzkarProgress(categoryId);
     showToast(t('azkar_reset_done'), 'info', 1800);

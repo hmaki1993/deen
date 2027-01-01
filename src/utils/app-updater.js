@@ -39,6 +39,8 @@ async function getInstalledVersion() {
   return { versionCode: 1, versionName: '1.0' };
 }
 
+const ALLOWED_DOWNLOAD_URL_RE = /^https:\/\/github\.com\/hmaki1993\/deen\/releases\/download\//;
+
 async function fetchRemoteManifest() {
   for (const baseUrl of UPDATE_MANIFEST_URLS) {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -53,7 +55,7 @@ async function fetchRemoteManifest() {
       const data = await res.json();
       const code = Number(data?.versionCode);
       const downloadUrl = typeof data?.downloadUrl === 'string' ? data.downloadUrl.trim() : '';
-      if (Number.isFinite(code) && code > 0 && downloadUrl.startsWith('https://')) {
+      if (Number.isFinite(code) && code > 0 && ALLOWED_DOWNLOAD_URL_RE.test(downloadUrl)) {
         return data;
       }
     } catch {
@@ -98,8 +100,9 @@ function showUpdateSheet(remote, current) {
   const notesRaw = isAr ? remote.notesAr : (remote.notesEn || remote.notesAr);
   const notes = Array.isArray(notesRaw) ? notesRaw.filter(Boolean) : [];
   const url = String(remote.downloadUrl || '').trim();
+  const sha256 = typeof remote.sha256 === 'string' ? remote.sha256.trim().toLowerCase() : '';
 
-  document.getElementById('deen-update-backdrop')?.remove();
+  if (document.getElementById('deen-update-backdrop')) return;
 
   const notesHtml = notes.length
     ? `<ul class="update-sheet__notes">${notes.map((n) => `<li>${escapeHtml(String(n))}</li>`).join('')}</ul>`
@@ -328,7 +331,7 @@ function showUpdateSheet(remote, current) {
       }
       if (laterBtn) laterBtn.textContent = isAr ? 'إلغاء التحميل' : 'Cancel Download';
 
-      const res = await DeenSystem.downloadAndInstallUpdate({ url }).catch(() => null);
+      const res = await DeenSystem.downloadAndInstallUpdate({ url, sha256 }).catch(() => null);
       if (!res?.started) {
         mode = 'idle';
         if (ctaBtn) {
@@ -341,7 +344,7 @@ function showUpdateSheet(remote, current) {
     }
 
     // Web fallback
-    window.open(url, '_blank');
+    window.open(url, '_blank', 'noopener,noreferrer');
     if (!mandatory) closeSheet();
   });
 
@@ -366,9 +369,12 @@ function showUpdateSheet(remote, current) {
 
 let lastCheckAt = 0;
 let resumeListenerBound = false;
+let checkInFlightPromise = null;
 
 export async function checkForAppUpdate({ force = false } = {}) {
   if (!force && !Capacitor.isNativePlatform()) return null;
+  if (document.getElementById('deen-update-backdrop')) return null;
+  if (checkInFlightPromise) return checkInFlightPromise;
 
   if (!resumeListenerBound && typeof document !== 'undefined') {
     resumeListenerBound = true;
@@ -379,24 +385,30 @@ export async function checkForAppUpdate({ force = false } = {}) {
     });
   }
 
-  lastCheckAt = Date.now();
-  const [current, remote] = await Promise.all([
-    getInstalledVersion(),
-    fetchRemoteManifest(),
-  ]);
+  checkInFlightPromise = (async () => {
+    lastCheckAt = Date.now();
+    const [current, remote] = await Promise.all([
+      getInstalledVersion(),
+      fetchRemoteManifest(),
+    ]);
 
-  if (!remote) return null;
+    if (!remote) return null;
 
-  const remoteCode = Number(remote.versionCode);
-  const currentCode = Number(current.versionCode || 1);
-  if (!Number.isFinite(remoteCode) || remoteCode <= currentCode) {
-    return null;
-  }
+    const remoteCode = Number(remote.versionCode);
+    const currentCode = Number(current.versionCode || 1);
+    if (!Number.isFinite(remoteCode) || remoteCode <= currentCode) {
+      return null;
+    }
 
-  if (!force && !remote.mandatory && isDismissedRecently(remoteCode)) {
-    return null;
-  }
+    if (!force && !remote.mandatory && isDismissedRecently(remoteCode)) {
+      return null;
+    }
 
-  showUpdateSheet(remote, current);
-  return { current, remote };
+    showUpdateSheet(remote, current);
+    return { current, remote };
+  })().finally(() => {
+    checkInFlightPromise = null;
+  });
+
+  return checkInFlightPromise;
 }

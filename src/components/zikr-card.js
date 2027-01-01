@@ -27,7 +27,7 @@ export function renderZikrCard(zikr, index, savedCurrent = 0, progressKey = null
   const dhikrBody = zikr.isEn
     ? `<div class="zikr-card__text zikr-card__text--ar" dir="rtl">${zikr.textAr}</div>
        <div class="zikr-card__translit" dir="ltr">${zikr.textEn}</div>`
-    : `<div class="zikr-card__text" dir="rtl">${zikr.text}</div>`;
+    : `<div class="zikr-card__text" dir="${zikr.dir || 'rtl'}">${zikr.text}</div>`;
 
   return `
     <div class="zikr-card ${completed ? 'zikr-card--completed' : ''}" id="zikr-${index}" data-index="${index}" data-progress-key="${pKey}" data-count="${zikr.count}" data-current="${current}">
@@ -63,13 +63,48 @@ export function renderZikrCard(zikr, index, savedCurrent = 0, progressKey = null
  * Single delegated event handler on .zikr-list with daily localStorage persistence,
  * live SVG circular progress ring updates, and smooth auto-advance to next incomplete Zikr.
  */
+let scrollTimer = null;
+
+export function cleanupZikrCounters() {
+  if (scrollTimer) {
+    clearTimeout(scrollTimer);
+    scrollTimer = null;
+  }
+}
+
+function getLocalTodayIso() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export function initZikrCounters(categoryId, onProgressChanged = null) {
   const list = document.querySelector('.zikr-list');
   if (!list) return;
 
-  const progress = getAzkarProgress(categoryId);
+  let mountedDateKey = getLocalTodayIso();
+
+  const ensureSameDayOrResetUI = () => {
+    const nowKey = getLocalTodayIso();
+    if (nowKey === mountedDateKey) return false;
+    mountedDateKey = nowKey;
+    list.querySelectorAll('.zikr-card').forEach((c) => {
+      const idx = c.dataset.index;
+      const maxCount = parseInt(c.dataset.count, 10) || 1;
+      c.dataset.current = '0';
+      c.classList.remove('zikr-card--completed');
+      const curEl = document.getElementById(`zikr-current-${idx}`);
+      if (curEl) curEl.textContent = formatNum(0);
+      const ringEl = document.getElementById(`zikr-ring-${idx}`);
+      if (ringEl) ringEl.setAttribute('stroke-dashoffset', computeStrokeOffset(0, maxCount));
+    });
+    if (onProgressChanged) onProgressChanged();
+    return true;
+  };
 
   list.addEventListener('click', (e) => {
+    ensureSameDayOrResetUI();
+    const progress = { ...getAzkarProgress(categoryId) };
+
     const resetBtn = e.target.closest('.zikr-card__reset');
     if (resetBtn) {
       e.stopPropagation();
@@ -133,7 +168,9 @@ export function initZikrCounters(categoryId, onProgressChanged = null) {
           allCards.find((c) => !c.classList.contains('zikr-card--completed'));
 
         if (nextIncomplete) {
-          setTimeout(() => {
+          if (scrollTimer) clearTimeout(scrollTimer);
+          scrollTimer = setTimeout(() => {
+            scrollTimer = null;
             nextIncomplete.scrollIntoView({ behavior: 'smooth', block: 'center' });
           }, 360);
         } else {

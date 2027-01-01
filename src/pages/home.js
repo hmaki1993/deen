@@ -127,10 +127,6 @@ function applyBodyTheme(styleId) {
   setTheme(isLightHomeTheme(styleId) ? 'light' : 'dark');
 }
 
-function clearBodyTheme() {
-  document.body.removeAttribute('data-home-theme');
-}
-
 function getThemeTokens(styleId) {
   switch (styleId) {
     case 'kraft_paper':
@@ -218,18 +214,29 @@ function getThemeTokens(styleId) {
   }
 }
 
-const CLOCK_DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
-const CLOCK_MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+const CLOCK_DAYS_EN = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+const CLOCK_DAYS_AR = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+const CLOCK_MONTHS_EN = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+const CLOCK_MONTHS_AR = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 const DIGITAL_ARC_CIRC = 2 * Math.PI * 112;
 
 function formatDigitalClockParts(date) {
+  const isAr = getLang() === 'ar';
   const h24 = date.getHours();
   const h12 = h24 % 12 || 12;
   const m = pad(date.getMinutes());
   const s = pad(date.getSeconds());
-  const ampm = h24 >= 12 ? 'PM' : 'AM';
-  const dateLine = `${CLOCK_DAYS[date.getDay()]} · ${CLOCK_MONTHS[date.getMonth()]} ${date.getDate()}`;
-  return { hm: `${pad(h12)}:${m}`, sec: s, ampm, dateLine };
+  const ampm = isAr ? (h24 >= 12 ? 'م' : 'ص') : (h24 >= 12 ? 'PM' : 'AM');
+  const dayName = isAr ? CLOCK_DAYS_AR[date.getDay()] : CLOCK_DAYS_EN[date.getDay()];
+  const monthName = isAr ? CLOCK_MONTHS_AR[date.getMonth()] : CLOCK_MONTHS_EN[date.getMonth()];
+  const dayNum = isAr ? formatNum(date.getDate()) : date.getDate();
+  const dateLine = `${dayName} · ${monthName} ${dayNum}`;
+  return {
+    hm: isAr ? formatNum(`${pad(h12)}:${m}`) : `${pad(h12)}:${m}`,
+    sec: isAr ? formatNum(s) : s,
+    ampm,
+    dateLine,
+  };
 }
 
 function buildTicksForStyle(styleId, tk, isPreview = false) {
@@ -446,24 +453,26 @@ const LOCATION_PIN_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="
 
 function buildStageInner(styleId, idPrefix, staticAngles) {
   const isMain = !staticAngles;
+  const isAr = getLang() === 'ar';
   const { hijri, greg } = getTodayDatesLine(getLang());
   const locText = getHomeLocationText();
+  const safeLoc = escapeHtml(locText);
   const locMarkup = isMain
-    ? `<a href="#/prayer" class="home-clock-location">${LOCATION_PIN_SVG}<span id="home-location-text">${locText}</span></a>`
-    : `<div class="home-clock-location">${LOCATION_PIN_SVG}<span>${locText}</span></div>`;
+    ? `<a href="#/prayer" class="home-clock-location">${LOCATION_PIN_SVG}<span id="home-location-text">${safeLoc}</span></a>`
+    : `<div class="home-clock-location">${LOCATION_PIN_SVG}<span>${safeLoc}</span></div>`;
   return `
     <div class="home-clock-dates">
       ${locMarkup}
       <div class="home-clock-dates__row">
         ${hijri ? `<span class="home-clock-dates__hijri" ${isMain ? 'id="home-hijri-date"' : ''}>${hijri}</span>` : ''}
         ${hijri && greg ? `<span class="home-clock-dates__sep">•</span>` : ''}
-        <span class="home-clock-dates__greg">${greg}</span>
+        <span class="home-clock-dates__greg" ${isMain ? 'id="home-greg-date"' : ''}>${greg}</span>
       </div>
     </div>
     <div class="tall-clock-card__clock">
       ${
         isMain
-          ? `<button type="button" class="luxury-clock-wrap" id="home-clock-btn" aria-label="Choose clock style">
+          ? `<button type="button" class="luxury-clock-wrap" id="home-clock-btn" aria-label="${isAr ? 'اختيار شكل الساعة' : 'Choose clock style'}">
                <div class="luxury-clock-slot" id="home-clock-slot">${buildClockSvg(styleId, idPrefix, null)}</div>
              </button>`
           : `<div class="luxury-clock-wrap luxury-clock-wrap--preview">
@@ -563,6 +572,21 @@ export function render(container) {
   loadPrayerData();
 }
 
+let lastHomeDateKey = '';
+
+function refreshHomeDatesIfNeeded() {
+  const now = new Date();
+  const key = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
+  if (key === lastHomeDateKey) return false;
+  lastHomeDateKey = key;
+  const { hijri, greg } = getTodayDatesLine(getLang());
+  const hijriEl = document.getElementById('home-hijri-date');
+  const gregEl = document.getElementById('home-greg-date');
+  if (hijriEl && hijri) hijriEl.textContent = hijri;
+  if (gregEl && greg) gregEl.textContent = greg;
+  return true;
+}
+
 export function activate() {
   if (!isMounted) return;
   isTabActive = true;
@@ -574,8 +598,11 @@ export function activate() {
   }
   applyBodyTheme(currentClockStyle);
   updateHomeLocationUI();
+  const dayChanged = refreshHomeDatesIfNeeded();
   startClock();
-  if (activeTimings) {
+  if (dayChanged) {
+    loadPrayerData();
+  } else if (activeTimings) {
     applyCurrentNextPrayer();
   }
 }
@@ -621,8 +648,8 @@ function initClockPickerEvents() {
   const bindMainClockTap = () => {
     const clockBtn = document.getElementById('home-clock-btn');
     if (clockBtn && backdrop && carousel) {
-      clockBtn.addEventListener('pointerdown', (e) => {
-        if (e.button !== 0 && e.pointerType === 'mouse') return;
+      const openPicker = (e) => {
+        if (e.type === 'pointerdown' && e.button !== 0 && e.pointerType === 'mouse') return;
         e.preventDefault();
         e.stopPropagation();
         pickerOpenedAt = performance.now();
@@ -631,21 +658,18 @@ function initClockPickerEvents() {
           cancelAnimationFrame(clockRafId);
           clockRafId = null;
         }
-        const curLang = getLang();
-        if (carouselBuiltLang !== curLang || !carousel.children.length) {
-          renderTallCardCarousel(carousel);
-          carouselBuiltLang = curLang;
-        } else {
-          carousel.querySelectorAll('.tall-card-slide').forEach((s) => {
-            s.classList.toggle('is-selected', s.dataset.styleId === currentClockStyle);
-          });
-        }
+        renderTallCardCarousel(carousel);
+        carouselBuiltLang = getLang();
         backdrop.classList.remove('hidden');
         backdrop.classList.add('is-open');
         const activeSlide = carousel.querySelector(`.tall-card-slide[data-style-id="${currentClockStyle}"]`);
         if (activeSlide) {
           activeSlide.scrollIntoView({ behavior: 'instant', inline: 'center', block: 'nearest' });
         }
+      };
+      clockBtn.addEventListener('pointerdown', openPicker);
+      clockBtn.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') openPicker(e);
       });
     }
   };
@@ -784,13 +808,13 @@ function startClock() {
 
   if (!clockVisibilityHandler) {
     clockVisibilityHandler = () => {
-      if (!isMounted) return;
+      if (!isMounted || !isTabActive) return;
       if (document.visibilityState === 'hidden') {
         if (clockRafId) {
           cancelAnimationFrame(clockRafId);
           clockRafId = null;
         }
-      } else if (!clockRafId) {
+      } else if (!clockRafId && !document.getElementById('clock-picker-backdrop')?.classList.contains('is-open')) {
         lastPaintMs = 0;
         clockRafId = requestAnimationFrame(frame);
       }
@@ -899,7 +923,7 @@ async function loadPrayerData() {
       if (hijriEl) {
         const lang = getLang();
         hijriEl.textContent = lang === 'ar'
-          ? `${h.day} ${h.month.ar} ${h.year} هـ`
+          ? `${formatNum(h.day)} ${h.month.ar} ${formatNum(h.year)} هـ`
           : `${h.day} ${h.month.en} ${h.year} AH`;
       }
     }
@@ -936,10 +960,6 @@ function startCountdown(timeStr) {
     clearTimeout(rolloverTimer);
     rolloverTimer = null;
   }
-  if (carouselPrewarmTimer) {
-    clearTimeout(carouselPrewarmTimer);
-    carouselPrewarmTimer = null;
-  }
   if (!isMounted || !timeStr || timeStr === '--:--') return;
 
   let prevDiff = getTimeDiff(timeStr);
@@ -966,9 +986,10 @@ function startCountdown(timeStr) {
     prevDiff = diff;
 
     const { hours, minutes, seconds } = formatCountdown(diff);
-    lastPrayerSnapshot.h = pad(hours);
-    lastPrayerSnapshot.m = pad(minutes);
-    lastPrayerSnapshot.s = pad(seconds);
+    const isAr = getLang() === 'ar';
+    lastPrayerSnapshot.h = isAr ? formatNum(pad(hours)) : pad(hours);
+    lastPrayerSnapshot.m = isAr ? formatNum(pad(minutes)) : pad(minutes);
+    lastPrayerSnapshot.s = isAr ? formatNum(pad(seconds)) : pad(seconds);
 
     const hEl = document.getElementById('cd-hours');
     const mEl = document.getElementById('cd-minutes');
@@ -999,6 +1020,10 @@ export function cleanup() {
   if (carouselPrewarmTimer) {
     clearTimeout(carouselPrewarmTimer);
     carouselPrewarmTimer = null;
+  }
+  if (widgetClockSyncTimer) {
+    clearTimeout(widgetClockSyncTimer);
+    widgetClockSyncTimer = null;
   }
   if (locationUpdateHandler) {
     window.removeEventListener('deen-location-updated', locationUpdateHandler);

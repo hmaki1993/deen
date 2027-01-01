@@ -19,7 +19,6 @@ import {
   incrementTasbeehManual,
   resetTodayTasbeehDhikr,
   openOverlaySettings,
-  openAccessibilitySettings,
   requestTasbeehNotifications,
   requestPinTasbeehWidget,
   setTasbeehOverlayAppearance,
@@ -353,9 +352,33 @@ function applyState(nextState) {
   scheduleSaveCachedTasbeehState();
 }
 
+function loadCachedTasbeehStateLocal(todayKey) {
+  const cached = loadCachedTasbeehState();
+  if (!cached) return null;
+  if (cached.todayKey && cached.todayKey !== todayKey) {
+    return {
+      ...cached,
+      active: false,
+      todayKey,
+      todayCount: 0,
+      todayTotal: 0,
+      dhikrs: Array.isArray(cached.dhikrs)
+        ? cached.dhikrs.map((d) => ({ ...d, todayCount: 0 }))
+        : [],
+    };
+  }
+  return cached;
+}
+
+let isTabActive = false;
+let mutationEpoch = 0;
+let pendingDelDhikrId = null;
+let pendingDelDhikrTimer = null;
+
 export async function render(container) {
   cleanup();
   isMounted = true;
+  isTabActive = false;
   rootContainer = container;
   permsExpandedManually = false;
   lastPermsSignature = null;
@@ -366,7 +389,7 @@ export async function render(container) {
   selectedDateKey = formatDateKey(viewYear, viewMonth, now.getDate());
 
   // Render immediately from localStorage cache on Frame 0 (zero blank screen wait!)
-  const cached = loadCachedTasbeehState();
+  const cached = loadCachedTasbeehStateLocal(selectedDateKey);
   state = cached || {
     active: false,
     todayKey: selectedDateKey,
@@ -408,16 +431,20 @@ export async function render(container) {
   });
 
   visibilityRefreshHandler = async () => {
-    if (!isMounted || document.visibilityState === 'hidden') return;
-    const latest = await getTasbeehState();
-    applyState(latest);
+    if (!isMounted || !isTabActive || document.visibilityState === 'hidden') return;
+    const reqEpoch = mutationEpoch;
+    try {
+      const latest = await getTasbeehState();
+      if (isMounted && reqEpoch === mutationEpoch && latest) applyState(latest);
+    } catch {}
   };
   document.addEventListener('visibilitychange', visibilityRefreshHandler);
   window.addEventListener('focus', visibilityRefreshHandler);
 
+  const initEpoch = mutationEpoch;
   getTasbeehState()
     .then((fresh) => {
-      if (isMounted && fresh) applyState(fresh);
+      if (isMounted && initEpoch === mutationEpoch && fresh) applyState(fresh);
     })
     .catch(() => {});
 }
@@ -509,8 +536,8 @@ function renderShell() {
         </form>
       </section>
 
-      <!-- ✦ Floating Notch Appearance Card ✦ -->
-      <section class="tasbeeh-section glass-card tasbeeh-appearance-card" id="tasbeeh-appearance-card">
+      <!-- ✦ Floating Notch Appearance Card (Android only) ✦ -->
+      ${isNative ? `<section class="tasbeeh-section glass-card tasbeeh-appearance-card" id="tasbeeh-appearance-card">` : `<section class="tasbeeh-section glass-card tasbeeh-appearance-card hidden" id="tasbeeh-appearance-card">`}
         <div class="tasbeeh-section__head">
           <h3 class="tasbeeh-section__title">${t('tasbeeh_notch_customize_title')}</h3>
         </div>
@@ -624,16 +651,21 @@ function renderShell() {
 
 function bindStaticEvents() {
   document.getElementById('tasbeeh-toggle-mode')?.addEventListener('click', async () => {
-    // Instant 0ms optimistic flip while native launches overlay & service
+    mutationEpoch++;
     if (state) {
       state.active = !state.active;
       patchHero();
     }
-    const updated = await toggleTasbeehMode();
-    applyState(updated);
+    try {
+      const updated = await toggleTasbeehMode();
+      applyState(updated);
+    } catch {
+      getTasbeehState().then((s) => s && applyState(s)).catch(() => {});
+    }
   });
 
   const handleManualInc = async () => {
+    mutationEpoch++;
     const ringBtn = document.getElementById('tasbeeh-ring-btn');
     if (ringBtn) {
       ringBtn.classList.add('pulse');
@@ -643,7 +675,6 @@ function bindStaticEvents() {
         ringBtn.classList.remove('pulse');
       }, 95);
     }
-    // Instant 0ms optimistic increment with zero layout reflow
     if (state) {
       const todayKey = state.todayKey || lastKnownTodayKey;
       const dhikrId = state.selectedDhikrId;
@@ -661,8 +692,12 @@ function bindStaticEvents() {
       patchTodayCalendarCellFast(todayKey, state.todayTotal);
       scheduleCalendarCoalescedPatch();
     }
-    const updated = await incrementTasbeehManual();
-    applyState(updated);
+    try {
+      const updated = await incrementTasbeehManual();
+      if (isNativeTasbeehAvailable()) applyState(updated);
+    } catch {
+      getTasbeehState().then((s) => s && applyState(s)).catch(() => {});
+    }
   };
 
   document.getElementById('tasbeeh-ring-btn')?.addEventListener('click', handleManualInc);
@@ -685,16 +720,25 @@ function bindStaticEvents() {
 
     clearResetConfirm();
     updateResetButtonVisual();
-    const updated = await resetTodayTasbeehDhikr(state.selectedDhikrId);
-    showToast(t('azkar_reset_done'), 'info', 1800);
-    applyState(updated);
+    mutationEpoch++;
+    try {
+      const updated = await resetTodayTasbeehDhikr(state.selectedDhikrId);
+      showToast(t('azkar_reset_done'), 'info', 1800);
+      applyState(updated);
+    } catch {
+      getTasbeehState().then((s) => s && applyState(s)).catch(() => {});
+    }
   });
 
   document.getElementById('tasbeeh-pin-widget')?.addEventListener('click', async () => {
-    const res = await requestPinTasbeehWidget();
-    if (res?.supported) {
-      showToast(t('tasbeeh_widget_pin_sent'), 'success', 3200);
-    } else {
+    try {
+      const res = await requestPinTasbeehWidget();
+      if (res?.supported) {
+        showToast(t('tasbeeh_widget_pin_sent'), 'success', 3200);
+      } else {
+        showToast(t('tasbeeh_widget_pin_manual'), 'info', 4500);
+      }
+    } catch {
       showToast(t('tasbeeh_widget_pin_manual'), 'info', 4500);
     }
   });
@@ -706,9 +750,28 @@ function bindStaticEvents() {
       e.stopPropagation();
       const id = delBtn.dataset.removeDhikr;
       if (!id) return;
+      if (pendingDelDhikrId !== id) {
+        pendingDelDhikrId = id;
+        delBtn.textContent = getLang() === 'ar' ? '؟' : '?';
+        if (pendingDelDhikrTimer) clearTimeout(pendingDelDhikrTimer);
+        pendingDelDhikrTimer = setTimeout(() => {
+          pendingDelDhikrId = null;
+          pendingDelDhikrTimer = null;
+          delBtn.textContent = '×';
+        }, 2500);
+        return;
+      }
+      if (pendingDelDhikrTimer) {
+        clearTimeout(pendingDelDhikrTimer);
+        pendingDelDhikrTimer = null;
+      }
+      pendingDelDhikrId = null;
       clearResetConfirm();
-      const updated = await removeCustomDhikr(id);
-      applyState(updated);
+      mutationEpoch++;
+      try {
+        const updated = await removeCustomDhikr(id);
+        applyState(updated);
+      } catch {}
       return;
     }
     const selBtn = e.target.closest('[data-select-dhikr]');
@@ -716,8 +779,11 @@ function bindStaticEvents() {
       const id = selBtn.dataset.selectDhikr;
       if (!id) return;
       clearResetConfirm();
-      const updated = await selectTasbeehDhikr(id);
-      applyState(updated);
+      mutationEpoch++;
+      try {
+        const updated = await selectTasbeehDhikr(id);
+        applyState(updated);
+      } catch {}
     }
   });
 
@@ -728,8 +794,11 @@ function bindStaticEvents() {
     if (!val) return;
     input.value = '';
     clearResetConfirm();
-    const updated = await addCustomDhikr(val);
-    applyState(updated);
+    mutationEpoch++;
+    try {
+      const updated = await addCustomDhikr(val);
+      applyState(updated);
+    } catch {}
   });
 
   // Delegated click handler on Notch Appearance style buttons
@@ -742,8 +811,10 @@ function bindStaticEvents() {
       state.overlayStyle = style;
       patchAppearanceCard();
     }
-    const updated = await setTasbeehOverlayAppearance({ style });
-    applyState(updated);
+    try {
+      const updated = await setTasbeehOverlayAppearance({ style });
+      applyState(updated);
+    } catch {}
   });
 
   // Delegated click handler on Color preset & extended swatches
@@ -762,8 +833,10 @@ function bindStaticEvents() {
       state.overlayColor = color;
       patchAppearanceCard();
     }
-    const updated = await setTasbeehOverlayAppearance({ color });
-    applyState(updated);
+    try {
+      const updated = await setTasbeehOverlayAppearance({ color });
+      applyState(updated);
+    } catch {}
   });
 
   // Custom in-app Hue & Brightness sliders (zero native WebView color-dialog glitches)
@@ -781,14 +854,14 @@ function bindStaticEvents() {
         clearTimeout(colorSyncTimer);
         colorSyncTimer = null;
       }
-      setTasbeehOverlayAppearance({ color });
+      setTasbeehOverlayAppearance({ color }).catch(() => {});
       return;
     }
     if (!colorSyncTimer) {
       colorSyncTimer = setTimeout(() => {
         colorSyncTimer = null;
         if (state) {
-          setTasbeehOverlayAppearance({ color: state.overlayColor });
+          setTasbeehOverlayAppearance({ color: state.overlayColor }).catch(() => {});
         }
       }, 45);
     }
@@ -811,14 +884,14 @@ function bindStaticEvents() {
         clearTimeout(opacitySyncTimer);
         opacitySyncTimer = null;
       }
-      setTasbeehOverlayAppearance({ opacity });
+      setTasbeehOverlayAppearance({ opacity }).catch(() => {});
       return;
     }
     if (!opacitySyncTimer) {
       opacitySyncTimer = setTimeout(() => {
         opacitySyncTimer = null;
         if (state) {
-          setTasbeehOverlayAppearance({ opacity: state.overlayOpacity });
+          setTasbeehOverlayAppearance({ opacity: state.overlayOpacity }).catch(() => {});
         }
       }, 35);
     }
@@ -834,16 +907,14 @@ function bindStaticEvents() {
       return;
     }
     if (e.target.closest('#perm-btn-overlay')) {
-      openOverlaySettings();
-      return;
-    }
-    if (e.target.closest('#perm-btn-a11y')) {
-      openAccessibilitySettings();
+      openOverlaySettings().catch(() => {});
       return;
     }
     if (e.target.closest('#perm-btn-notif')) {
-      const updated = await requestTasbeehNotifications();
-      applyState(updated);
+      try {
+        const updated = await requestTasbeehNotifications();
+        applyState(updated);
+      } catch {}
     }
   });
 
@@ -988,7 +1059,7 @@ function patchHero() {
   if (dhikrEl) dhikrEl.textContent = selectedLabel || '';
 
   const countEl = document.getElementById('tasbeeh-hero-count');
-  if (countEl) countEl.textContent = String(count);
+  if (countEl) countEl.textContent = formatNum(count);
 
   const ringEl = document.getElementById('tasbeeh-ring-progress');
   if (ringEl) ringEl.setAttribute('stroke-dashoffset', computeStrokeOffset(mod100));
@@ -1026,7 +1097,7 @@ function patchDhikrGrid() {
           </button>
           ${
             d.isCustom
-              ? `<button type="button" class="tasbeeh-dhikr-chip__del" data-remove-dhikr="${escapeHtml(d.id)}" aria-label="Delete">×</button>`
+              ? `<button type="button" class="tasbeeh-dhikr-chip__del" data-remove-dhikr="${escapeHtml(d.id)}" aria-label="${lang === 'ar' ? 'حذف الذكر' : 'Delete dhikr'}">×</button>`
               : ''
           }
         </div>
@@ -1060,7 +1131,9 @@ function patchTodayCalendarCellFast(todayKey, todayTotal) {
   if (!cell) return;
   cell.classList.toggle('cal-cell--has-data', todayTotal > 0);
   const badge = cell.querySelector('.cal-cell__badge');
-  const compactTotal = todayTotal >= 1000 ? `${(todayTotal / 1000).toFixed(1)}k` : formatNum(todayTotal);
+  const compactTotal = todayTotal >= 1000
+    ? (getLang() === 'ar' ? `${formatNum((todayTotal / 1000).toFixed(1))} ألف` : `${(todayTotal / 1000).toFixed(1)}k`)
+    : formatNum(todayTotal);
   if (badge) {
     if (todayTotal > 0) {
       badge.textContent = compactTotal;
@@ -1172,7 +1245,9 @@ function patchCalendar() {
     const isToday = key === todayKey;
     const isSelected = key === selectedDateKey;
     const hasCount = total > 0;
-    const compactTotal = total >= 1000 ? `${(total / 1000).toFixed(1)}k` : formatNum(total);
+    const compactTotal = total >= 1000
+      ? (lang === 'ar' ? `${formatNum((total / 1000).toFixed(1))} ألف` : `${(total / 1000).toFixed(1)}k`)
+      : formatNum(total);
 
     cells.push(`
       <button
@@ -1209,12 +1284,12 @@ function patchCalendar() {
       </div>
 
       <div class="cal-nav">
-        <button type="button" id="cal-prev-month" class="cal-nav-btn" aria-label="Previous Month">${prevGlyph}</button>
+        <button type="button" id="cal-prev-month" class="cal-nav-btn" aria-label="${isRtl ? 'الشهر السابق' : 'Previous Month'}">${prevGlyph}</button>
         <div class="cal-nav-center">
           <span class="cal-month-label">${formatMonthTitle(viewYear, viewMonth, lang)}</span>
           <button type="button" id="cal-today-btn" class="cal-today-pill">${t('tasbeeh_today_btn')}</button>
         </div>
-        <button type="button" id="cal-next-month" class="cal-nav-btn" aria-label="Next Month">${nextGlyph}</button>
+        <button type="button" id="cal-next-month" class="cal-nav-btn" aria-label="${isRtl ? 'الشهر التالي' : 'Next Month'}">${nextGlyph}</button>
       </div>
 
       <div class="cal-weekdays">
@@ -1262,22 +1337,36 @@ function patchCalendar() {
 
 export function activate() {
   if (!isMounted) return;
+  isTabActive = true;
+  const reqEpoch = mutationEpoch;
   getTasbeehState()
     .then((fresh) => {
-      if (isMounted && fresh) applyState(fresh);
+      if (isMounted && reqEpoch === mutationEpoch && fresh) applyState(fresh);
     })
     .catch(() => {});
 }
 
 export function deactivate() {
+  isTabActive = false;
   clearResetConfirm();
+  if (pendingDelDhikrTimer) {
+    clearTimeout(pendingDelDhikrTimer);
+    pendingDelDhikrTimer = null;
+  }
+  pendingDelDhikrId = null;
 }
 
 export function cleanup() {
   isMounted = false;
+  isTabActive = false;
   rootContainer = null;
   lastPermsSignature = null;
   clearResetConfirm();
+  if (pendingDelDhikrTimer) {
+    clearTimeout(pendingDelDhikrTimer);
+    pendingDelDhikrTimer = null;
+  }
+  pendingDelDhikrId = null;
   if (calendarSyncTimer) {
     clearTimeout(calendarSyncTimer);
     calendarSyncTimer = null;

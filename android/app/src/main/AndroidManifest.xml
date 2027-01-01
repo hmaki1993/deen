@@ -116,6 +116,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".QuranAudioActionReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".PrayerAlarmReceiver"
             android:exported="false">
             <intent-filter>

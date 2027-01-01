@@ -42,7 +42,7 @@ export function renderPrayerCard(prayerName, time, isNext = false, countdownText
         type="button"
         class="prayer-card__speaker ${muted ? 'is-muted' : ''}"
         data-toggle-prayer-sound="${prayerName}"
-        aria-label="${t(labelKey)}"
+        aria-label="${isAr ? `تنبيه ${t(labelKey)}` : `Toggle ${t(labelKey)} Adhan`}"
         aria-pressed="${!muted}"
       >${muted ? SPEAKER_OFF_SVG : SPEAKER_ON_SVG}</button>
       <div class="prayer-card__info">
@@ -61,7 +61,7 @@ export function renderPrayerCard(prayerName, time, isNext = false, countdownText
                 type="button"
                 class="prayer-done-dot${doneToday ? ' is-done' : ''}"
                 data-toggle-prayer-done="${prayerName}"
-                aria-label="${t(labelKey)}"
+                aria-label="${isAr ? `تحديد ${t(labelKey)} كمُصلّاة` : `Mark ${t(labelKey)} prayed`}"
                 aria-pressed="${doneToday}"
               ><span class="prayer-done-dot__circle" aria-hidden="true">${doneToday ? '✓' : ''}</span></button>`
             : `<span class="prayer-done-dot-spacer" aria-hidden="true"></span>`

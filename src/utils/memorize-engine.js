@@ -82,19 +82,20 @@ export async function safeUnmuteMedia() {
 }
 
 export function renderMemorizeDock() {
-  const dir = getLang() === 'ar' ? 'rtl' : 'ltr';
+  const isAr = getLang() === 'ar';
+  const dir = isAr ? 'rtl' : 'ltr';
   return `
     <div id="quran-memorize-dock" class="memorize-dock hidden" dir="${dir}">
       <div class="memorize-dock__info">
         <span id="memorize-status-text" class="memorize-status"></span>
       </div>
       <div class="memorize-dock__controls">
-        <button id="memorize-mic-btn" class="memorize-mic-btn" aria-label="Play/Stop">
+        <button id="memorize-mic-btn" class="memorize-mic-btn" aria-label="${isAr ? 'تشغيل / إيقاف' : 'Play/Stop'}">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20"></polygon></svg>
         </button>
       </div>
       <div class="memorize-dock__hint">
-        <button id="memorize-lock-btn" class="memorize-lock-btn" aria-label="Parental Lock">🔓</button>
+        <button id="memorize-lock-btn" class="memorize-lock-btn" aria-label="${isAr ? 'قفل الوالدين' : 'Parental Lock'}">🔓</button>
         <button id="memorize-hint-btn" class="memorize-hint-btn">${t('mem_hint')} 👁️</button>
       </div>
     </div>
@@ -128,11 +129,19 @@ export function wrapWordsInElement(el) {
   const rawText = el.dataset.rawText ?? el.textContent ?? '';
   el.dataset.rawText = rawText;
   const rawTokens = rawText.trim().split(/\s+/).filter(Boolean);
-  // Keep standalone Quranic waqf/sajdah marks (ۛ ۖ ۗ ۩ ۞) attached to their preceding word
-  // so DOM .quran-word indices match normalized word indices 1:1 across all 6,236 ayahs!
-  const WAQF_ONLY_RE = /^[\u06D6-\u06ED\u06DE]+$/;
+  // Keep standalone Quranic waqf/sajdah marks (ۛ ۖ ۗ ۩) attached to their preceding word,
+  // while preserving leading Rub el Hizb (۞) on word #0 so it is never dropped in Memorize Mode!
+  const WAQF_ONLY_RE = /^[\u06D6-\u06ED]+$/;
   const words = [];
   for (const tok of rawTokens) {
+    if (tok === '\u06DE') {
+      if (words.length > 0) {
+        words[words.length - 1] += ` ${tok}`;
+      } else {
+        words.push(tok);
+      }
+      continue;
+    }
     if (WAQF_ONLY_RE.test(tok) && words.length > 0) {
       words[words.length - 1] += ` ${tok}`;
     } else if (!WAQF_ONLY_RE.test(tok)) {
@@ -166,6 +175,8 @@ export function createSpeechController({ onStart, onResult, onStatus, onStateCha
   let restartTimer = null;
   let watchdogTimer = null;
   let consecutiveErrors = 0;
+  let consecutiveFatalErrors = 0;
+  let sessionOpId = 0;
 
   function clearTimers() {
     if (restartTimer) {
@@ -214,6 +225,7 @@ export function createSpeechController({ onStart, onResult, onStatus, onStateCha
       starting = false;
       active = true;
       consecutiveErrors = 0;
+      consecutiveFatalErrors = 0;
       if (onStart) onStart();
       if (onStateChange) onStateChange(true);
     };
@@ -222,6 +234,11 @@ export function createSpeechController({ onStart, onResult, onStatus, onStateCha
       starting = false;
       active = false;
       if (!destroyed && wanted) {
+        if (consecutiveFatalErrors >= 5) {
+          showToast(t('mem_net_error'), 'error', 2800);
+          stop();
+          return;
+        }
         if (restartTimer) clearTimeout(restartTimer);
         const delay = Math.min(2000, 180 + consecutiveErrors * 250);
         restartTimer = setTimeout(() => {
@@ -242,8 +259,10 @@ export function createSpeechController({ onStart, onResult, onStatus, onStateCha
         showToast(t('mem_mic_denied'), 'error', 3500);
         stop();
       } else if (e.error === 'network') {
+        consecutiveFatalErrors++;
         if (onStatus) onStatus(t('mem_net_error'));
       } else if (e.error === 'audio-capture') {
+        consecutiveFatalErrors++;
         if (onStatus) onStatus(t('mem_audio_error'));
       } else if (e.error === 'no-speech') {
         if (onStatus) onStatus(t('mem_no_speech'));
@@ -252,6 +271,7 @@ export function createSpeechController({ onStart, onResult, onStatus, onStateCha
 
     recognition.onresult = (e) => {
       consecutiveErrors = 0;
+      consecutiveFatalErrors = 0;
       if (!destroyed && wanted && onResult) {
         onResult(e);
       }
@@ -265,21 +285,27 @@ export function createSpeechController({ onStart, onResult, onStatus, onStateCha
     if (!ensureRecognition()) return;
 
     wanted = true;
+    consecutiveFatalErrors = 0;
+    const opId = ++sessionOpId;
     document.addEventListener('visibilitychange', handlePageHide);
 
     // Play start chime BEFORE muting STREAM_MUSIC so its tail is never clipped!
     playRecordChime();
     await new Promise((r) => setTimeout(r, 185));
-    if (destroyed || !wanted) return;
+    if (destroyed || !wanted || opId !== sessionOpId) return;
 
     await safeMuteMedia();
-    if (destroyed || !wanted) {
+    if (destroyed || !wanted || opId !== sessionOpId) {
       await safeUnmuteMedia();
       return;
     }
 
     safeStartRecognition();
 
+    if (watchdogTimer) {
+      clearInterval(watchdogTimer);
+      watchdogTimer = null;
+    }
     // Gentle watchdog: only nudges if neither active nor starting and no restart scheduled
     watchdogTimer = setInterval(() => {
       if (!destroyed && wanted && !active && !starting && !restartTimer) {
@@ -293,6 +319,7 @@ export function createSpeechController({ onStart, onResult, onStatus, onStateCha
   async function stop(withChime = false) {
     const wasWanted = wanted;
     wanted = false;
+    sessionOpId++;
     starting = false;
     active = false;
     clearTimers();

@@ -273,18 +273,22 @@ function transformMadinah15LinePage(json, validPage) {
 export async function getPage(number, edition = 'uthmani') {
   const validPage = Math.min(604, Math.max(1, parseInt(number, 10) || 1));
   if (edition === 'indopak') {
-    return cachedFetch(
-      `indopak-v2-page-${validPage}`,
-      `https://api.quran.com/api/v4/verses/by_page/${validPage}?words=false&fields=text_indopak,chapter_id,verse_number,juz_number,page_number`,
-      `indopak page ${validPage}`,
-      (json) => transformQuranComIndoPakPage(json, validPage)
-    );
+    try {
+      return await cachedFetch(
+        `indopak-v3-page-${validPage}`,
+        `https://api.quran.com/api/v4/verses/by_page/${validPage}?words=false&per_page=50&fields=text_indopak,chapter_id,verse_number,juz_number,page_number`,
+        `indopak page ${validPage}`,
+        (json) => transformQuranComIndoPakPage(json, validPage)
+      );
+    } catch {
+      // Graceful fallback to offline Uthmani cache if network is unavailable
+    }
   }
   if (edition === 'madinah15') {
     try {
       return await cachedFetch(
-        `madinah15-page-${validPage}`,
-        `https://api.quran.com/api/v4/verses/by_page/${validPage}?words=true&word_fields=text_uthmani,line_number,char_type_name`,
+        `madinah15-v2-page-${validPage}`,
+        `https://api.quran.com/api/v4/verses/by_page/${validPage}?words=true&per_page=50&word_fields=text_uthmani,line_number,char_type_name`,
         `madinah15 page ${validPage}`,
         (json) => transformMadinah15LinePage(json, validPage)
       );
@@ -315,26 +319,11 @@ let pageToSurahTable = null;
 function ensurePageToSurahTable() {
   if (pageToSurahTable) return pageToSurahTable;
   pageToSurahTable = new Array(605);
-  // Record the FIRST surah present on each page (matches pageData.ayahs[0].surah.number on multi-surah Juz Amma pages!)
   let currentSurah = 1;
   for (let p = 1; p <= 604; p++) {
-    let firstOnPage = currentSurah;
-    let advanced = false;
     while (currentSurah < 114 && (SURAH_START_PAGES[String(currentSurah + 1)] || 999) <= p) {
       currentSurah++;
-      if (!advanced && (SURAH_START_PAGES[String(currentSurah)] || 999) === p) {
-        // If previous surah ended on p-1, this new surah is the first on page p
-        const prevStart = SURAH_START_PAGES[String(currentSurah - 1)] || 1;
-        if (prevStart < p) {
-          firstOnPage = currentSurah - 1;
-        } else {
-          firstOnPage = currentSurah;
-        }
-        advanced = true;
-      }
     }
-    // Better exact rule: if a surah starts on p AND the previous surah started on < p, previous surah may continue onto p;
-    // for pages 591-604 where multiple short surahs share a page, pick the smallest surah starting on p if prev started earlier on p-1
     let smallestStartingOnP = 0;
     for (let s = 1; s <= 114; s++) {
       if (SURAH_START_PAGES[String(s)] === p) {
@@ -462,7 +451,7 @@ function normAyahCommon(text, expandDagger) {
   //    ىٰ final (at word end, e.g. مُوسَىٰ / عِيسَىٰ / تَوَلَّىٰ) -> ي
   s = s.replace(/\u0649\u0670/g, 'ي');
   //    Small yeh (إِبْرَٰهِۧمُ / يَسْتَحْىِۦ) -> ي
-  s = s.replace(/\u06E6/g, 'ي');
+  s = s.replace(/[\u06E6\u06E7]/g, 'ي');
   //    Small waw & standalone dagger alef in expanded Imla'i form
   if (expandDagger) {
     s = s.replace(/\u06E5/g, 'و');
@@ -803,24 +792,29 @@ export async function searchAyahs(query, limit = 35) {
     return result;
   }
 
-  // Online fallback if IndexedDB unavailable
+  // Online fallback if IndexedDB unavailable (preserve ة/ى for quran-simple-clean)
   if (typeof navigator !== 'undefined' && navigator.onLine !== false) {
     try {
+      const onlineQuery = String(query || '')
+        .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '')
+        .replace(/[\u0623\u0625\u0622\u0671]/g, 'ا')
+        .trim();
       const json = await fetchJsonWithTimeout(
-        `${BASE_URL}/search/${encodeURIComponent(qBase)}/all/quran-simple-clean`,
+        `${BASE_URL}/search/${encodeURIComponent(onlineQuery || qBase)}/all/quran-simple-clean`,
         6500
       );
       const rawMatches = json?.data?.matches;
       if (Array.isArray(rawMatches)) {
         return rawMatches.slice(0, limit).map((m) => {
           const sNum = m.surah?.number || 1;
+          const ayahNum = m.numberInSurah || 1;
           const meta = getSurahMeta(sNum);
           return {
             surah: sNum,
             surahName: m.surah?.name || meta.name,
             surahEn: m.surah?.englishName || meta.englishName,
-            ayah: m.numberInSurah || 1,
-            page: getSurahStartPage(sNum),
+            ayah: ayahNum,
+            page: getPageForAyahSync(sNum, ayahNum) || getSurahStartPage(sNum),
             text: m.text || '',
           };
         });

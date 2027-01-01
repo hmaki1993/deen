@@ -120,16 +120,24 @@ public class AdhanPlaybackService extends Service implements SensorEventListener
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent == null) {
+        if (intent == null || ACTION_STOP_ADHAN.equals(intent.getAction())) {
+            if (!isForeground) {
+                try {
+                    ensureChannel();
+                    Notification notif = buildNotification("دين", "");
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+                    } else {
+                        startForeground(NOTIFICATION_ID, notif);
+                    }
+                    isForeground = true;
+                } catch (Exception ignored) {}
+            }
             stopEverythingAndFinish();
             return START_NOT_STICKY;
         }
 
         String action = intent.getAction();
-        if (ACTION_STOP_ADHAN.equals(action)) {
-            stopEverythingAndFinish();
-            return START_NOT_STICKY;
-        }
 
         String adhanId = intent.getStringExtra(EXTRA_ADHAN_ID);
         if (adhanId == null || adhanId.isEmpty()) {
@@ -328,6 +336,7 @@ public class AdhanPlaybackService extends Service implements SensorEventListener
     }
 
     private void requestAudioFocus(boolean isPreview) {
+        abandonAudioFocus();
         try {
             if (audioManager == null) {
                 audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);

@@ -5,8 +5,15 @@
  * (no 358° spin-back), alignment indicator, and leak-proof cleanup.
  */
 
-import { t } from '../i18n/index.js';
-import { getQiblaDirectionSync, getUserLocation, getLastKnownLocation, CAIRO_COORDS } from '../api/prayer.js';
+import { t, getLang } from '../i18n/index.js';
+import {
+  getQiblaDirectionSync,
+  getUserLocation,
+  getLastKnownLocation,
+  getSavedLocationLabel,
+  CAIRO_COORDS,
+} from '../api/prayer.js';
+import { getManualCity } from '../utils/storage.js';
 import { formatNum } from '../utils/helpers.js';
 
 let absoluteHandler = null;
@@ -14,6 +21,8 @@ let fallbackHandler = null;
 let pointerTiltHandler = null;
 let pointerLeaveHandler = null;
 let unlockAudioHandler = null;
+let locationUpdatedHandler = null;
+let orientationChangeHandler = null;
 let compassAudioCtx = null;
 let lastTickStep = null;
 let lastTickMs = 0;
@@ -197,15 +206,20 @@ export function render(container) {
   isMounted = true;
   isTabActive = false;
 
-  const initialPos = getLastKnownLocation();
+  const isAr = getLang() === 'ar';
+  const initialPos = getManualCity() || getLastKnownLocation();
   const usingFallbackInit = !initialPos;
   const resolvedInitPos = initialPos || CAIRO_COORDS;
   let direction = getQiblaDirectionSync(resolvedInitPos.lat, resolvedInitPos.lng).direction;
+  const savedLocLabel = getSavedLocationLabel(getLang()) || '';
 
   container.innerHTML = `
     <div class="page page--qibla fade-in">
       <div class="qibla-header">
         <h2 class="page-title">${t('qibla_title')}</h2>
+        <a href="#/prayer" class="qibla-loc-pill" id="qibla-loc-label" style="font-size:0.8rem;color:var(--text-secondary);text-decoration:none;margin-top:4px;display:inline-block;">
+          ${savedLocLabel || (usingFallbackInit ? t('prayer_fallback_cairo') : '')}
+        </a>
       </div>
 
       <div class="qibla-compass" id="qibla-compass">
@@ -230,7 +244,11 @@ export function render(container) {
           </div>
           <div class="compass-degrees" id="compass-degrees">${formatNum(Math.round(direction))}°</div>
         </div>
-        <p class="qibla-status" id="qibla-status">${usingFallbackInit ? t('prayer_fallback_cairo') : ''}</p>
+        <button type="button" id="qibla-enable-ios-btn" class="btn btn--primary hidden" style="margin-top:12px;">
+          ${isAr ? 'تفعيل مستشعر البوصلة' : 'Enable Compass Sensor'}
+        </button>
+        <p class="qibla-status" id="qibla-status"></p>
+        <p class="qibla-note" id="qibla-note" style="font-size:0.78rem;color:var(--text-tertiary);margin:4px 0 0;min-height:1em;">${usingFallbackInit ? t('prayer_fallback_cairo') : ''}</p>
         <p class="qibla-instruction">${t('qibla_instruction')}</p>
       </div>
     </div>
@@ -240,6 +258,9 @@ export function render(container) {
   const dial = document.getElementById('compass-dial');
   const ring = document.getElementById('compass-ring');
   const statusEl = document.getElementById('qibla-status');
+  const noteEl = document.getElementById('qibla-note');
+  const locLabelEl = document.getElementById('qibla-loc-label');
+  const iosEnableBtn = document.getElementById('qibla-enable-ios-btn');
   const degreesEl = document.getElementById('compass-degrees');
 
   let smoothedAngle = direction;
@@ -251,10 +272,15 @@ export function render(container) {
   let latestHeading = null;
   let hasReceivedSensor = false;
   let wasAligned = false;
+  let iosPermissionGranted = false;
   lastTickStep = null;
 
+  const getScreenRotationDeg = () => {
+    const a = window.screen?.orientation?.angle ?? window.orientation ?? 0;
+    return ((Number(a) || 0) % 360 + 360) % 360;
+  };
+
   unlockAudioHandler = () => ensureCompassAudio();
-  window.addEventListener('pointerdown', unlockAudioHandler, { passive: true });
 
   const renderCompassFrame = () => {
     compassRafId = null;
@@ -296,8 +322,8 @@ export function render(container) {
       }
     }
 
-    const offsetFromTop = Math.abs(shortestAngleDelta(0, targetNeedleAngle));
-    const isAligned = offsetFromTop <= 6;
+    const offsetFromTop = Math.abs(shortestAngleDelta(0, smoothedAngle));
+    const isAligned = wasAligned ? offsetFromTop <= 9 : offsetFromTop <= 5;
     if (ring) ring.classList.toggle('compass-ring--aligned', isAligned);
     if (statusEl) {
       if (isAligned) {
@@ -331,7 +357,10 @@ export function render(container) {
 
   if (ring) {
     let cachedRingRect = null;
+    orientationChangeHandler = () => { cachedRingRect = null; };
+    window.addEventListener('resize', orientationChangeHandler, { passive: true });
     pointerTiltHandler = (e) => {
+      if (e.pointerType !== 'mouse') return;
       if (!cachedRingRect) cachedRingRect = ring.getBoundingClientRect();
       const nx = ((e.clientX - cachedRingRect.left) / Math.max(1, cachedRingRect.width) - 0.5) * 2;
       const ny = ((e.clientY - cachedRingRect.top) / Math.max(1, cachedRingRect.height) - 0.5) * 2;
@@ -377,29 +406,14 @@ export function render(container) {
     }
   };
 
-  // Start sensors only when the Qibla tab is actually active (0% battery when pre-warmed/hidden!)
-  const startSensors = async () => {
-    stopSensors();
+  const attachOrientationListeners = () => {
     if (!isMounted || !isTabActive) return;
-    if (
-      typeof DeviceOrientationEvent !== 'undefined' &&
-      typeof DeviceOrientationEvent.requestPermission === 'function'
-    ) {
-      try {
-        await DeviceOrientationEvent.requestPermission();
-      } catch {
-        // Continue with static bearing
-      }
-    }
-
-    if (!isMounted || !isTabActive) return;
-
     let hasAbsoluteEvent = false;
     absoluteHandler = (e) => {
       if (e.alpha !== null && typeof e.alpha === 'number') {
         hasAbsoluteEvent = true;
-        const heading = computeTiltCompensatedHeading(e.alpha, e.beta, e.gamma);
-        applyHeading(heading);
+        const rawHeading = computeTiltCompensatedHeading(e.alpha, e.beta, e.gamma);
+        applyHeading((rawHeading + getScreenRotationDeg()) % 360);
       }
       applyTilt(e.beta, e.gamma);
     };
@@ -409,10 +423,17 @@ export function render(container) {
     fallbackHandler = (e) => {
       if (hasAbsoluteEvent) return;
       if (typeof e.webkitCompassHeading === 'number' && !Number.isNaN(e.webkitCompassHeading)) {
-        applyHeading(e.webkitCompassHeading);
+        if (typeof e.webkitCompassAccuracy === 'number' && (e.webkitCompassAccuracy < 0 || e.webkitCompassAccuracy > 20)) {
+          if (noteEl) {
+            noteEl.textContent = isAr
+              ? 'حرّك الهاتف بشكل رقم 8 لمعايرة البوصلة'
+              : 'Move phone in a figure-8 to calibrate compass';
+          }
+        }
+        applyHeading((e.webkitCompassHeading + getScreenRotationDeg()) % 360);
       } else if (e.absolute === true && e.alpha !== null) {
-        const heading = computeTiltCompensatedHeading(e.alpha, e.beta, e.gamma);
-        applyHeading(heading);
+        const rawHeading = computeTiltCompensatedHeading(e.alpha, e.beta, e.gamma);
+        applyHeading((rawHeading + getScreenRotationDeg()) % 360);
       }
       applyTilt(e.beta, e.gamma);
     };
@@ -426,7 +447,63 @@ export function render(container) {
     }, 2500);
   };
 
+  iosEnableBtn?.addEventListener('click', async () => {
+    try {
+      const res = await DeviceOrientationEvent.requestPermission();
+      if (res === 'granted') {
+        iosPermissionGranted = true;
+        iosEnableBtn.classList.add('hidden');
+        if (statusEl) statusEl.textContent = '';
+        attachOrientationListeners();
+      } else if (statusEl) {
+        statusEl.textContent = t('qibla_no_sensor');
+      }
+    } catch {
+      if (statusEl) statusEl.textContent = t('qibla_no_sensor');
+    }
+  });
+
+  // Start sensors only when the Qibla tab is actually active (0% battery when pre-warmed/hidden!)
+  const startSensors = async () => {
+    stopSensors();
+    if (!isMounted || !isTabActive) return;
+    if (
+      typeof DeviceOrientationEvent !== 'undefined' &&
+      typeof DeviceOrientationEvent.requestPermission === 'function' &&
+      !iosPermissionGranted
+    ) {
+      iosEnableBtn?.classList.remove('hidden');
+      return;
+    }
+
+    attachOrientationListeners();
+  };
+
+  const refreshBearing = () => {
+    const pos = getManualCity() || getLastKnownLocation();
+    if (pos) {
+      direction = getQiblaDirectionSync(pos.lat, pos.lng).direction;
+      if (degreesEl) degreesEl.textContent = `${formatNum(Math.round(direction))}°`;
+      if (locLabelEl) locLabelEl.textContent = getSavedLocationLabel(getLang()) || '';
+      if (noteEl && noteEl.textContent === t('prayer_fallback_cairo')) noteEl.textContent = '';
+      if (latestHeading === null && needle) {
+        smoothedAngle = direction;
+        needle.style.transform = `translateZ(18px) rotate(${smoothedAngle}deg)`;
+      }
+    }
+  };
+
+  locationUpdatedHandler = () => {
+    if (isMounted) refreshBearing();
+  };
+  window.addEventListener('deen-location-updated', locationUpdatedHandler);
+
   startQiblaSessionFn = () => {
+    const compassEl = document.getElementById('qibla-compass');
+    if (compassEl && unlockAudioHandler) {
+      compassEl.addEventListener('pointerdown', unlockAudioHandler, { passive: true });
+    }
+    refreshBearing();
     startSensors();
     // Refine bearing silently in the background if fresh GPS differs
     getUserLocation()
@@ -435,8 +512,11 @@ export function render(container) {
         const fresh = getQiblaDirectionSync(pos.lat, pos.lng).direction;
         direction = fresh;
         if (degreesEl) degreesEl.textContent = `${formatNum(Math.round(direction))}°`;
-        if (usingFallbackInit && statusEl && statusEl.textContent === t('prayer_fallback_cairo')) {
-          statusEl.textContent = '';
+        if (locLabelEl) {
+          locLabelEl.textContent = getSavedLocationLabel(getLang()) || '';
+        }
+        if (noteEl && noteEl.textContent === t('prayer_fallback_cairo')) {
+          noteEl.textContent = '';
         }
         if (latestHeading === null && needle) {
           smoothedAngle = direction;
@@ -448,7 +528,16 @@ export function render(container) {
       .catch(() => {});
   };
 
-  stopQiblaSessionFn = stopSensors;
+  stopQiblaSessionFn = () => {
+    stopSensors();
+    const compassEl = document.getElementById('qibla-compass');
+    if (compassEl && unlockAudioHandler) {
+      compassEl.removeEventListener('pointerdown', unlockAudioHandler);
+    }
+    if (compassAudioCtx && compassAudioCtx.state === 'running') {
+      try { compassAudioCtx.suspend(); } catch {}
+    }
+  };
 }
 
 export function activate() {
@@ -485,8 +574,16 @@ export function cleanup() {
     fallbackHandler = null;
   }
   if (unlockAudioHandler) {
-    window.removeEventListener('pointerdown', unlockAudioHandler);
+    document.getElementById('qibla-compass')?.removeEventListener('pointerdown', unlockAudioHandler);
     unlockAudioHandler = null;
+  }
+  if (locationUpdatedHandler) {
+    window.removeEventListener('deen-location-updated', locationUpdatedHandler);
+    locationUpdatedHandler = null;
+  }
+  if (orientationChangeHandler) {
+    window.removeEventListener('resize', orientationChangeHandler);
+    orientationChangeHandler = null;
   }
   const ringEl = document.getElementById('compass-ring');
   if (ringEl && pointerTiltHandler) {
