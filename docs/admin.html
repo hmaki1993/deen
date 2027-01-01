@@ -274,40 +274,81 @@
       return data;
     }
 
+    function translateAuthError(msg) {
+      const m = String(msg || '');
+      if (/invalid login credentials/i.test(m)) return 'البريد الإلكتروني أو كلمة المرور غير صحيحة';
+      if (/email not confirmed/i.test(m)) return 'افحص بريدك الإلكتروني واضغط رابط التأكيد أولاً ثم اضغط تسجيل الدخول';
+      if (/rate limit|after \d+ seconds/i.test(m)) return 'انتظر 60 ثانية ثم حاول مرة أخرى';
+      return m || 'حدث خطأ في تسجيل الدخول';
+    }
+
     $('btn-signin').onclick = async () => {
+      const email = $('auth-email').value.trim();
+      const password = $('auth-pass').value;
+      if (!email || !password) {
+        setAuthMsg('اكتب البريد الإلكتروني وكلمة المرور أولاً', true);
+        return;
+      }
       try {
         setAuthMsg('جاري تسجيل الدخول...');
-        const data = await doAuth('/auth/v1/token?grant_type=password', {
-          email: $('auth-email').value.trim(),
-          password: $('auth-pass').value,
-        });
+        const data = await doAuth('/auth/v1/token?grant_type=password', { email, password });
         session = data;
         localStorage.setItem(SESSION_KEY, JSON.stringify(session));
         await enterDashboard();
-      } catch (e) { setAuthMsg(e.message, true); }
+      } catch (e) { setAuthMsg(translateAuthError(e.message), true); }
     };
 
+    $('auth-pass').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        $('btn-signin').click();
+      }
+    });
+
     $('btn-signup').onclick = async () => {
+      const email = $('auth-email').value.trim();
+      const password = $('auth-pass').value;
+      if (!email) {
+        setAuthMsg('اكتب البريد الإلكتروني أولاً', true);
+        return;
+      }
+      if (!password || password.length < 6) {
+        setAuthMsg('اكتب كلمة مرور من 6 أحرف على الأقل', true);
+        return;
+      }
+      const redirectTo = encodeURIComponent(window.location.origin + window.location.pathname);
       try {
         setAuthMsg('جاري إنشاء الحساب وإرسال تأكيد الإيميل...');
-        await doAuth('/auth/v1/signup', {
-          email: $('auth-email').value.trim(),
-          password: $('auth-pass').value,
-          options: { emailRedirectTo: window.location.href },
+        const data = await doAuth(`/auth/v1/signup?redirect_to=${redirectTo}`, {
+          email,
+          password,
+          options: { emailRedirectTo: window.location.origin + window.location.pathname },
         });
-        setAuthMsg('تم! افحص بريدك الإلكتروني لتأكيد الحساب ثم اضغط دخول.');
-      } catch (e) { setAuthMsg(e.message, true); }
+        if (data?.access_token) {
+          session = data;
+          localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+          await enterDashboard();
+          return;
+        }
+        setAuthMsg('تم إنشاء الحساب! افتح إيميل التأكيد في Gmail واضغط على الرابط (حتى لو فتح صفحة خطأ)، ثم ارجع هنا واضغط تسجيل الدخول بكلمة المرور.');
+      } catch (e) { setAuthMsg(translateAuthError(e.message), true); }
     };
 
     $('btn-magic').onclick = async () => {
+      const email = $('auth-email').value.trim();
+      if (!email) {
+        setAuthMsg('اكتب البريد الإلكتروني أولاً', true);
+        return;
+      }
+      const redirectTo = encodeURIComponent(window.location.origin + window.location.pathname);
       try {
         setAuthMsg('جاري إرسال رابط الدخول...');
-        await doAuth('/auth/v1/magiclink', {
-          email: $('auth-email').value.trim(),
-          options: { emailRedirectTo: window.location.href },
+        await doAuth(`/auth/v1/magiclink?redirect_to=${redirectTo}`, {
+          email,
+          options: { emailRedirectTo: window.location.origin + window.location.pathname },
         });
         setAuthMsg('تم إرسال رابط الدخول السريع إلى بريدك الإلكتروني.');
-      } catch (e) { setAuthMsg(e.message, true); }
+      } catch (e) { setAuthMsg(translateAuthError(e.message), true); }
     };
 
     $('btn-logout').onclick = () => {
