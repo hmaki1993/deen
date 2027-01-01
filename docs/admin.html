@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0E0F11" />
+  <title>دِينٌ | لوحة التحكم والتحليلات</title>
+  <link rel="icon" type="image/png" href="./app-icon.png" />
+  <style>
+    @font-face {
+      font-family: 'Aref Ruqaa';
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url('./fonts/aref-ruqaa-bold.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Cairo';
+      font-style: normal;
+      font-weight: 300 800;
+      font-display: swap;
+      src: url('./fonts/cairo-arabic.woff2') format('woff2');
+    }
+    :root {
+      --bg: #0E0F11;
+      --card: #16181C;
+      --card-hover: #1D2026;
+      --accent: #C8AA6E;
+      --accent-hi: #E2C992;
+      --text: #F3F2EE;
+      --muted: #98989F;
+      --border: rgba(255, 255, 255, 0.08);
+      --danger: #FF453A;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      background: radial-gradient(80% 45% at 50% -5%, rgba(200,170,110,0.08), transparent 70%), var(--bg);
+      color: var(--text);
+      font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+      padding: 18px 16px 48px;
+      line-height: 1.6;
+    }
+    .wrap { max-width: 960px; margin: 0 auto; }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding-bottom: 16px; border-bottom: 1px solid var(--border); margin-bottom: 20px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand__word { font-family: 'Aref Ruqaa', serif; font-size: 1.8rem; color: var(--accent-hi); line-height: 1; }
+    .brand__sub { font-size: 0.85rem; color: var(--muted); }
+    .btn {
+      border: 1px solid var(--border); background: var(--card); color: var(--text);
+      padding: 9px 15px; border-radius: 12px; font-family: inherit; font-size: 0.88rem; font-weight: 700;
+      cursor: pointer; transition: opacity 150ms ease, transform 150ms ease;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn--primary { background: var(--accent); color: #0E0F11; border-color: var(--accent); }
+    .btn--danger { background: rgba(255,69,58,0.12); color: var(--danger); border-color: rgba(255,69,58,0.3); }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 18px; margin-bottom: 16px;
+    }
+    .auth-box { max-width: 420px; margin: 54px auto; }
+    .auth-box h2 { font-size: 1.25rem; margin-bottom: 6px; color: var(--accent-hi); }
+    .auth-box p { font-size: 0.86rem; color: var(--muted); margin-bottom: 16px; }
+    .field { margin-bottom: 12px; }
+    .field label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 4px; }
+    .input, .textarea {
+      width: 100%; background: #0E0F11; border: 1px solid var(--border); color: var(--text);
+      border-radius: 12px; padding: 10px 12px; font-family: inherit; font-size: 0.92rem;
+    }
+    .textarea { min-height: 76px; resize: vertical; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+    .tab-btn {
+      padding: 9px 16px; border-radius: 999px; border: 1px solid var(--border);
+      background: transparent; color: var(--muted); font-family: inherit; font-weight: 700; cursor: pointer;
+    }
+    .tab-btn.is-active { background: var(--accent); color: #0E0F11; border-color: var(--accent); }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 14px; }
+    .kpi__val { font-size: 1.7rem; font-weight: 800; color: var(--accent-hi); line-height: 1.2; }
+    .kpi__lbl { font-size: 0.8rem; color: var(--muted); margin-top: 4px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+    .bar-row { margin-bottom: 10px; }
+    .bar-row__top { display: flex; justify-content: space-between; font-size: 0.84rem; margin-bottom: 4px; }
+    .bar-row__track { height: 7px; border-radius: 999px; background: rgba(255,255,255,0.06); overflow: hidden; }
+    .bar-row__fill { height: 100%; background: var(--accent); border-radius: 999px; }
+    .dhikr-item {
+      display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 14px;
+      background: rgba(255,255,255,0.02); border: 1px solid var(--border); margin-bottom: 10px;
+    }
+    .dhikr-item.is-pinned { border-color: rgba(200,170,110,0.45); background: rgba(200,170,110,0.06); }
+    .dhikr-item__actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .pill {
+      display: inline-block; font-size: 0.72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+      background: rgba(200,170,110,0.16); color: var(--accent-hi);
+    }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    th, td { text-align: start; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 700; }
+    .hidden { display: none !important; }
+    .msg { font-size: 0.84rem; margin-top: 8px; color: var(--accent-hi); }
+    .msg.is-err { color: var(--danger); }
+    .preview-toast {
+      position: fixed; top: 24px; right: 0; z-index: 9999; max-width: 330px;
+      background: #16181C; border: 1px solid rgba(200,170,110,0.45); border-right: none;
+      border-radius: 18px 0 0 18px; padding: 12px 15px; box-shadow: 0 12px 30px rgba(0,0,0,0.5);
+      transform: translateX(110%); transition: transform 260ms ease;
+    }
+    .preview-toast.is-open { transform: translateX(0); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand__word">دِينٌ</span>
+        <span class="brand__sub">لوحة الأدمن والإحصائيات الخاصة</span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button id="btn-refresh" class="btn hidden" type="button">تحديث البيانات</button>
+        <button id="btn-logout" class="btn btn--danger hidden" type="button">تسجيل خروج</button>
+      </div>
+    </header>
+
+    <!-- Auth View -->
+    <section id="auth-view" class="card auth-box">
+      <h2>دخول الأدمن</h2>
+      <p>مخصص لحساب الإدارة فقط (<strong>ahmed.hmaki.1993@gmail.com</strong>)</p>
+      <div class="field">
+        <label for="auth-email">البريد الإلكتروني</label>
+        <input id="auth-email" class="input" type="email" value="ahmed.hmaki.1993@gmail.com" dir="ltr" />
+      </div>
+      <div class="field">
+        <label for="auth-pass">كلمة المرور</label>
+        <input id="auth-pass" class="input" type="password" placeholder="••••••••" dir="ltr" />
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+        <button id="btn-signin" class="btn btn--primary" type="button">دخول</button>
+        <button id="btn-magic" class="btn" type="button">إرسال رابط دخول للإيميل</button>
+        <button id="btn-signup" class="btn" type="button">تعيين كلمة مرور لأول مرة</button>
+      </div>
+      <div id="auth-msg" class="msg"></div>
+    </section>
+
+    <!-- Dashboard View -->
+    <main id="dash-view" class="hidden">
+      <div class="tabs">
+        <button class="tab-btn is-active" data-tab="analytics" type="button">الإحصائيات والأجهزة</button>
+        <button class="tab-btn" data-tab="dhikr" type="button">الذكر الجانبي (3 ثوانٍ)</button>
+      </div>
+
+      <section id="tab-analytics">
+        <div class="kpi-grid" id="kpi-grid"></div>
+        <div class="grid-2">
+          <div class="card">
+            <h3 style="margin-bottom:12px;color:var(--accent-hi);">أكثر الأقسام استخداماً</h3>
+            <div id="sections-chart"></div>
+          </div>
+          <div class="card">
+            <h3 style="margin-bottom:12px;color:var(--accent-hi);">أنواع الموبايلات</h3>
+            <div id="devices-chart"></div>
+          </div>
+          <div class="card">
+            <h3 style="margin-bottom:12px;color:var(--accent-hi);">إصدارات التطبيق</h3>
+            <div id="versions-chart"></div>
+          </div>
+          <div class="card">
+            <h3 style="margin-bottom:12px;color:var(--accent-hi);">إصدارات أندرويد</h3>
+            <div id="os-chart"></div>
+          </div>
+        </div>
+        <div class="card">
+          <h3 style="margin-bottom:12px;color:var(--accent-hi);">آخر الأجهزة النشطة</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>الموديل</th>
+                  <th>النظام</th>
+                  <th>الإصدار</th>
+                  <th>الجلسات</th>
+                  <th>آخر ظهور</th>
+                </tr>
+              </thead>
+              <tbody id="recent-devices-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-dhikr" class="hidden">
+        <div class="card">
+          <h3 style="margin-bottom:10px;color:var(--accent-hi);">إضافة ذكر أو رسالة جديدة للجميع</h3>
+          <div class="field">
+            <label for="dhikr-ar">النص العربي</label>
+            <textarea id="dhikr-ar" class="textarea" placeholder="اكتب الذكر أو الرسالة التي ستظهر للمستخدمين من الجنب 3 ثوانٍ..."></textarea>
+          </div>
+          <div class="field">
+            <label for="dhikr-en">النص الإنجليزي (اختياري)</label>
+            <input id="dhikr-en" class="input" type="text" dir="ltr" placeholder="Optional English translation" />
+          </div>
+          <label style="display:flex;align-items:center;gap:8px;font-size:0.86rem;margin-bottom:12px;cursor:pointer;">
+            <input id="dhikr-pin" type="checkbox" />
+            <span>تثبيت هذا الذكر ليظهر باستمرار كرسالة حالية للجميع</span>
+          </label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="btn-add-dhikr" class="btn btn--primary" type="button">نشر الذكر الآن</button>
+            <button id="btn-preview-toast" class="btn" type="button">معاينة 3 ثوانٍ</button>
+          </div>
+          <div id="dhikr-msg" class="msg"></div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-bottom:12px;color:var(--accent-hi);">الأذكار المنشورة حالياً</h3>
+          <div id="dhikr-list"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="preview-toast" class="preview-toast">
+    <div id="preview-toast-text" style="font-weight:700;color:var(--accent-hi);"></div>
+    <div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">ذكر الله • يختفي تلقائياً بعد 3 ثوانٍ</div>
+  </div>
+
+  <script>
+    const SUPABASE_URL = 'https://ilkvsbxelujyjwrpmuwb.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_hb-m3xPtod7vgO4tguBTlQ_JyWdfjxR';
+    const SESSION_KEY = 'deen_admin_session_v1';
+
+    let session = null;
+    try { session = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch {}
+
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+    // Handle Supabase email confirmation / magic link hash token
+    if (window.location.hash.includes('access_token=')) {
+      const p = new URLSearchParams(window.location.hash.slice(1));
+      const access_token = p.get('access_token');
+      const refresh_token = p.get('refresh_token');
+      if (access_token) {
+        session = { access_token, refresh_token };
+        localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+        history.replaceState(null, '', window.location.pathname);
+      }
+    }
+
+    function authHeaders(extra = {}) {
+      return {
+        apikey: SUPABASE_KEY,
+        Authorization: 'Bearer ' + (session?.access_token || SUPABASE_KEY),
+        'Content-Type': 'application/json',
+        ...extra,
+      };
+    }
+
+    function setAuthMsg(txt, err = false) {
+      const el = $('auth-msg');
+      el.textContent = txt || '';
+      el.classList.toggle('is-err', Boolean(err));
+    }
+
+    async function doAuth(endpoint, body) {
+      const res = await fetch(SUPABASE_URL + endpoint, {
+        method: 'POST',
+        headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error_description || data.msg || data.message || 'Auth failed');
+      return data;
+    }
+
+    $('btn-signin').onclick = async () => {
+      try {
+        setAuthMsg('جاري تسجيل الدخول...');
+        const data = await doAuth('/auth/v1/token?grant_type=password', {
+          email: $('auth-email').value.trim(),
+          password: $('auth-pass').value,
+        });
+        session = data;
+        localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+        await enterDashboard();
+      } catch (e) { setAuthMsg(e.message, true); }
+    };
+
+    $('btn-signup').onclick = async () => {
+      try {
+        setAuthMsg('جاري إنشاء الحساب وإرسال تأكيد الإيميل...');
+        await doAuth('/auth/v1/signup', {
+          email: $('auth-email').value.trim(),
+          password: $('auth-pass').value,
+          options: { emailRedirectTo: window.location.href },
+        });
+        setAuthMsg('تم! افحص بريدك الإلكتروني لتأكيد الحساب ثم اضغط دخول.');
+      } catch (e) { setAuthMsg(e.message, true); }
+    };
+
+    $('btn-magic').onclick = async () => {
+      try {
+        setAuthMsg('جاري إرسال رابط الدخول...');
+        await doAuth('/auth/v1/magiclink', {
+          email: $('auth-email').value.trim(),
+          options: { emailRedirectTo: window.location.href },
+        });
+        setAuthMsg('تم إرسال رابط الدخول السريع إلى بريدك الإلكتروني.');
+      } catch (e) { setAuthMsg(e.message, true); }
+    };
+
+    $('btn-logout').onclick = () => {
+      session = null;
+      localStorage.removeItem(SESSION_KEY);
+      $('dash-view').classList.add('hidden');
+      $('btn-logout').classList.add('hidden');
+      $('btn-refresh').classList.add('hidden');
+      $('auth-view').classList.remove('hidden');
+    };
+
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.onclick = () => {
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('is-active', b === btn));
+        const t = btn.dataset.tab;
+        $('tab-analytics').classList.toggle('hidden', t !== 'analytics');
+        $('tab-dhikr').classList.toggle('hidden', t !== 'dhikr');
+      };
+    });
+
+    function renderBars(containerId, items, labelFn) {
+      const el = $(containerId);
+      if (!items || !items.length) {
+        el.innerHTML = '<div style="color:var(--muted);font-size:0.84rem;">لا توجد بيانات بعد</div>';
+        return;
+      }
+      const max = Math.max(...items.map((x) => Number(x.count) || 0), 1);
+      el.innerHTML = items.map((x) => {
+        const pct = Math.round(((Number(x.count) || 0) / max) * 100);
+        return `
+          <div class="bar-row">
+            <div class="bar-row__top"><span>${esc(labelFn(x))}</span><strong>${x.count}</strong></div>
+            <div class="bar-row__track"><div class="bar-row__fill" style="width:${pct}%"></div></div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function loadAnalytics() {
+      const res = await fetch(SUPABASE_URL + '/rest/v1/rpc/get_admin_analytics', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ p_days: 30 }),
+      });
+      if (res.status === 401 || res.status === 403) throw new Error('غير مصرح — تأكد من تسجيل الدخول بحساب الأدمن');
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'تعذر تحميل التحليلات');
+
+      $('kpi-grid').innerHTML = [
+        { val: data.total_installs || 0, lbl: 'إجمالي الأجهزة المثبتة' },
+        { val: data.active_today || 0, lbl: 'نشط اليوم' },
+        { val: data.active_7d || 0, lbl: 'نشط آخر 7 أيام' },
+        { val: data.total_events || 0, lbl: 'إجمالي التفاعلات (30 يوم)' },
+      ].map((k) => `<div class="kpi"><div class="kpi__val">${k.val}</div><div class="kpi__lbl">${k.lbl}</div></div>`).join('');
+
+      const secNames = {
+        home: 'الرئيسية', quran: 'فهرس القرآن', mushaf: 'المصحف (القراءة)',
+        prayer: 'مواقيت الصلاة', tasbeeh: 'التسبيح', azkar: 'الأذكار',
+        stories: 'قصص الأنبياء', qibla: 'القبلة', other: 'أخرى',
+      };
+      renderBars('sections-chart', data.sections, (x) => secNames[x.section] || x.section);
+      renderBars('devices-chart', data.devices, (x) => `${x.manufacturer} ${x.device_model}`.trim());
+      renderBars('versions-chart', data.app_versions, (x) => 'v' + x.app_version);
+      renderBars('os-chart', data.os_versions, (x) => 'Android ' + x.os_version);
+
+      $('recent-devices-body').innerHTML = (data.recent_devices || []).map((d) => `
+        <tr>
+          <td>${esc(((d.manufacturer || '') + ' ' + (d.device_model || '')).trim() || d.platform)}</td>
+          <td>Android ${esc(d.os_version || '-')}</td>
+          <td>v${esc(d.app_version || '-')}</td>
+          <td>${d.session_count || 1}</td>
+          <td dir="ltr">${esc(String(d.last_seen_at || '').slice(0, 16).replace('T', ' '))}</td>
+        </tr>
+      `).join('') || '<tr><td colspan="5" style="color:var(--muted);">لا توجد أجهزة مسجلة بعد</td></tr>';
+    }
+
+    async function loadDhikrList() {
+      const res = await fetch(SUPABASE_URL + '/rest/v1/dhikr_broadcasts?select=*&order=is_pinned.desc,priority.desc,created_at.desc', {
+        headers: authHeaders(),
+      });
+      const rows = await res.json();
+      $('dhikr-list').innerHTML = (Array.isArray(rows) ? rows : []).map((r) => `
+        <div class="dhikr-item ${r.is_pinned ? 'is-pinned' : ''}" data-id="${esc(r.id)}">
+          <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
+            <strong style="font-size:0.96rem;">${esc(r.text_ar)}</strong>
+            ${r.is_pinned ? '<span class="pill">مثبّت للجميع</span>' : ''}
+          </div>
+          ${r.text_en ? `<div style="font-size:0.8rem;color:var(--muted);" dir="ltr">${esc(r.text_en)}</div>` : ''}
+          <div class="dhikr-item__actions">
+            <button class="btn" data-act="pin" data-pinned="${r.is_pinned ? '1' : '0'}">${r.is_pinned ? 'إلغاء التثبيت' : 'تثبيت كرسالة حالية'}</button>
+            <button class="btn" data-act="toggle" data-active="${r.is_active ? '1' : '0'}">${r.is_active ? 'إيقاف مؤقت' : 'تفعيل'}</button>
+            <button class="btn btn--danger" data-act="delete">حذف</button>
+          </div>
+        </div>
+      `).join('') || '<div style="color:var(--muted);">لا توجد أذكار مضافة</div>';
+    }
+
+    $('btn-add-dhikr').onclick = async () => {
+      const text_ar = $('dhikr-ar').value.trim();
+      const text_en = $('dhikr-en').value.trim();
+      const is_pinned = $('dhikr-pin').checked;
+      if (!text_ar) return;
+      $('dhikr-msg').textContent = 'جاري النشر...';
+      if (is_pinned) {
+        await fetch(SUPABASE_URL + '/rest/v1/dhikr_broadcasts?is_pinned=eq.true', {
+          method: 'PATCH', headers: authHeaders(), body: JSON.stringify({ is_pinned: false }),
+        });
+      }
+      const res = await fetch(SUPABASE_URL + '/rest/v1/dhikr_broadcasts', {
+        method: 'POST',
+        headers: authHeaders({ Prefer: 'return=representation' }),
+        body: JSON.stringify({ text_ar, text_en, is_pinned, is_active: true, priority: is_pinned ? 100 : 10 }),
+      });
+      if (res.ok) {
+        $('dhikr-ar').value = ''; $('dhikr-en').value = ''; $('dhikr-pin').checked = false;
+        $('dhikr-msg').textContent = 'تم النشر بنجاح وسيصل للمستخدمين تلقائياً!';
+        await loadDhikrList();
+      } else {
+        $('dhikr-msg').textContent = 'تعذر النشر';
+      }
+    };
+
+    $('dhikr-list').onclick = async (e) => {
+      const btn = e.target.closest('[data-act]');
+      if (!btn) return;
+      const item = btn.closest('.dhikr-item');
+      const id = item?.dataset.id;
+      if (!id) return;
+      const act = btn.dataset.act;
+      if (act === 'pin') {
+        const wasPinned = btn.dataset.pinned === '1';
+        if (!wasPinned) {
+          await fetch(SUPABASE_URL + '/rest/v1/dhikr_broadcasts?is_pinned=eq.true', {
+            method: 'PATCH', headers: authHeaders(), body: JSON.stringify({ is_pinned: false }),
+          });
+        }
+        await fetch(SUPABASE_URL + `/rest/v1/dhikr_broadcasts?id=eq.${encodeURIComponent(id)}`, {
+          method: 'PATCH', headers: authHeaders(), body: JSON.stringify({ is_pinned: !wasPinned, updated_at: new Date().toISOString() }),
+        });
+      } else if (act === 'toggle') {
+        const wasActive = btn.dataset.active === '1';
+        await fetch(SUPABASE_URL + `/rest/v1/dhikr_broadcasts?id=eq.${encodeURIComponent(id)}`, {
+          method: 'PATCH', headers: authHeaders(), body: JSON.stringify({ is_active: !wasActive, updated_at: new Date().toISOString() }),
+        });
+      } else if (act === 'delete') {
+        await fetch(SUPABASE_URL + `/rest/v1/dhikr_broadcasts?id=eq.${encodeURIComponent(id)}`, {
+          method: 'DELETE', headers: authHeaders(),
+        });
+      }
+      await loadDhikrList();
+    };
+
+    let previewT = null;
+    $('btn-preview-toast').onclick = () => {
+      const txt = $('dhikr-ar').value.trim() || 'سُبْحَانَ اللَّهِ وَبِحَمْدِهِ، سُبْحَانَ اللَّهِ الْعَظِيمِ';
+      $('preview-toast-text').textContent = txt;
+      $('preview-toast').classList.add('is-open');
+      clearTimeout(previewT);
+      previewT = setTimeout(() => $('preview-toast').classList.remove('is-open'), 3000);
+    };
+
+    $('btn-refresh').onclick = async () => {
+      await Promise.all([loadAnalytics(), loadDhikrList()]);
+    };
+
+    async function enterDashboard() {
+      try {
+        await Promise.all([loadAnalytics(), loadDhikrList()]);
+        $('auth-view').classList.add('hidden');
+        $('dash-view').classList.remove('hidden');
+        $('btn-logout').classList.remove('hidden');
+        $('btn-refresh').classList.remove('hidden');
+      } catch (e) {
+        setAuthMsg(e.message, true);
+      }
+    }
+
+    if (session?.access_token) {
+      enterDashboard();
+    }
+  </script>
+</body>
+</html>
