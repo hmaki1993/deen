@@ -1250,7 +1250,17 @@ export async function render(container, surahNumber, targetAyahNumber = null, st
     mountDeferredRaf = null;
     if (!isMounted) return;
     warmPageWindow(activePageNum);
-    initReciterModalEvents(() => audioPlayer.switchReciter());
+    initReciterModalEvents(
+      (shouldAutoPlay) => {
+        if (shouldAutoPlay) {
+          const targetSurah = Number(audioPlayer?.surahNumber) || activeSurahNum || 1;
+          audioPlayer.playFullSurah(targetSurah);
+        } else {
+          audioPlayer.switchReciter();
+        }
+      },
+      () => activeSurahNum
+    );
 
     const syncSurah = getSurahSync(activeSurahNum);
     if (syncSurah) {

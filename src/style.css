@@ -2812,6 +2812,12 @@ body.fullscreen-mushaf .mushaf-viewport[data-font-scale="fit"] .mushaf-page-cont
   border-bottom: 0.5px solid rgba(0, 0, 0, 0.08);
 }
 
+.reciter-page-header .mushaf-ios-close-btn,
+#close-reciter-modal {
+  width: 38px;
+  height: 38px;
+}
+
 .reciter-page-header__text {
   min-width: 0;
   display: flex;
@@ -5481,8 +5487,8 @@ a,
 }
 
 .page-trans--tab {
-  animation: deenPageTab 100ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
+  animation: none;
+  will-change: auto;
 }
 
 [dir="rtl"] .page-trans--forward {
@@ -9601,7 +9607,7 @@ body.home-no-scroll .tab-pane.is-active {
   contain: layout style paint;
   will-change: transform, opacity;
   box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.45);
-  animation: khatmahSheetUp 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: khatmahSheetUp 95ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes khatmahSheetUp {
@@ -10939,7 +10945,7 @@ body.home-no-scroll .tab-pane.is-active {
   flex-direction: column;
   gap: 14px;
   box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.34);
-  animation: prayerSheetUp 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: prayerSheetUp 115ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 [data-theme="light"] .prayer-sheet,
@@ -11849,11 +11855,9 @@ body.home-no-scroll .tab-pane.is-active {
   width: 28px;
   height: 28px;
   border-radius: 9px;
-  background: rgba(239, 68, 68, 0.18);
+  background: rgba(239, 68, 68, 0.24);
   border: 1px solid rgba(239, 68, 68, 0.42);
   color: #FF5A5F;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   box-shadow: 0 2px 8px rgba(239, 68, 68, 0.18);
   display: inline-flex;
   align-items: center;
@@ -12405,4 +12409,281 @@ body.story-audio-active #page-container {
   .page--mushaf-reader .mushaf-text-container {
     font-size: var(--mushaf-fit-fs, 26px) !important;
   }
+}
+
+
+/* ==========================================================================
+   V1.6.0 — INLINE DOWNLOAD PROGRESS BARS, SEARCH CLEAR & FLOATING SIDE DHIKR
+   ========================================================================== */
+
+.reciter-search-wrap {
+  position: relative;
+}
+
+.reciter-search-clear {
+  position: absolute;
+  inset-inline-end: 26px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary);
+  font-size: 1.05rem;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.inline-dl-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  width: 100%;
+}
+
+.inline-dl-progress__bar {
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(var(--accent-rgb, 200, 170, 110), 0.16);
+  overflow: hidden;
+}
+
+.inline-dl-progress__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 120ms linear;
+}
+
+.inline-dl-progress__pct {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--accent);
+  min-width: 34px;
+  text-align: end;
+}
+
+.adhan-voice-text-col {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.adhan-voice-name-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.adhan-dl-badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(var(--accent-rgb, 200, 170, 110), 0.12);
+  color: var(--accent);
+}
+
+.adhan-dl-badge.is-offline {
+  background: rgba(var(--accent-rgb, 200, 170, 110), 0.2);
+}
+
+.story-audio-row {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.story-audio-row__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+}
+
+.story-audio-row__prog {
+  padding: 0 4px 2px;
+}
+
+.floating-dhikr-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.floating-dhikr-chip {
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.floating-dhikr-chip.is-active {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  border-color: var(--accent);
+}
+
+.floating-dhikr-banner {
+  position: fixed;
+  top: calc(74px + var(--safe-top, 0px));
+  right: 0;
+  z-index: 4200;
+  width: max-content;
+  max-width: calc(100vw - 12px);
+  background: rgba(16, 18, 24, 0.96);
+  border: 1px solid rgba(var(--accent-rgb, 200, 170, 110), 0.36);
+  border-inline-end: none;
+  border-radius: 20px 0 0 20px;
+  padding: 11px 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  transform: translateX(110%);
+  opacity: 0;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+  cursor: pointer;
+}
+
+[data-theme="light"] .floating-dhikr-banner {
+  background: rgba(252, 249, 242, 0.98);
+}
+
+.floating-dhikr-banner.is-visible {
+  transform: translateX(0);
+  opacity: 1;
+}
+
+.floating-dhikr-banner__icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(var(--accent-rgb, 200, 170, 110), 0.16);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.floating-dhikr-banner__text {
+  font-size: clamp(0.75rem, 3.35vw, 0.92rem);
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.floating-dhikr-custom-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  flex-wrap: nowrap;
+}
+
+.floating-dhikr-custom-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.floating-dhikr-custom-input {
+  width: 68px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-secondary, rgba(255, 255, 255, 0.06));
+  color: var(--text-primary);
+  font-size: 0.86rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.floating-dhikr-custom-unit {
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-secondary, rgba(255, 255, 255, 0.06));
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.floating-dhikr-custom-save {
+  padding: 7px 14px;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.floating-dhikr-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.floating-dhikr-status {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.floating-dhikr-banner__sub {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.reciter-row__dl-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 3px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #34C759;
+}
+
+.reciter-row__dl-done.hidden {
+  display: none;
+}
+
+[data-theme="light"] .reciter-row__dl-done {
+  color: #1F8A4C;
+}
+
+/* Global zero-delay touch response & offscreen list virtualization */
+html,
+body,
+button,
+a {
+  touch-action: manipulation;
+}
+
+.story-row,
+.azkar-editorial-row,
+.reciter-row,
+.prayer-card,
+.adhan-voice-row {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 70px;
+  contain: layout style paint;
 }

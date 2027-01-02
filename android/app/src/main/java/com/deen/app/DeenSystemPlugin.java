@@ -625,6 +625,102 @@ public class DeenSystemPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void openAppSettings(PluginCall call) {
+        Context context = getContext();
+        Activity activity = getActivity();
+        boolean opened = false;
+        if (context != null) {
+            try {
+                Intent intent = new Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + context.getPackageName())
+                );
+                if (activity != null) {
+                    activity.startActivity(intent);
+                } else {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    context.startActivity(intent);
+                }
+                opened = true;
+            } catch (Exception ignored) {
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("opened", opened);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void openNotificationSettings(PluginCall call) {
+        Context context = getContext();
+        Activity activity = getActivity();
+        boolean opened = false;
+        if (context != null) {
+            try {
+                Intent intent;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    intent = new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.getPackageName());
+                } else {
+                    intent = new Intent(
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + context.getPackageName())
+                    );
+                }
+                if (activity != null) {
+                    activity.startActivity(intent);
+                } else {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    context.startActivity(intent);
+                }
+                opened = true;
+            } catch (Exception ignored) {
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("opened", opened);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void getDeviceInfo(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("platform", "android");
+        ret.put("manufacturer", Build.MANUFACTURER != null ? Build.MANUFACTURER : "");
+        ret.put("model", Build.MODEL != null ? Build.MODEL : "");
+        ret.put("osVersion", Build.VERSION.RELEASE != null ? Build.VERSION.RELEASE : "");
+        ret.put("sdkInt", Build.VERSION.SDK_INT);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void configureFloatingDhikr(PluginCall call) {
+        Context ctx = getContext();
+        int interval = call.getInt("intervalMinutes", 5);
+        int durationSec = call.getInt("durationSeconds", 3);
+        JSArray items = call.getArray("items");
+        String latestStamp = call.getString("latestStamp", null);
+        if (ctx != null) {
+            PrayerAlarmReceiver.configureFloatingDhikr(ctx, interval, durationSec, items, latestStamp);
+        }
+        JSObject ret = new JSObject();
+        ret.put("success", true);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void testFloatingDhikr(PluginCall call) {
+        Context ctx = getContext();
+        String text = call.getString("text", "سُبْحَانَ اللَّهِ وَبِحَمْدِهِ");
+        int durationSec = call.getInt("durationSeconds", 3);
+        long durationMs = Math.max(2, Math.min(30, durationSec)) * 1000L;
+        boolean shown = ctx != null && PrayerPreReminderOverlay.showFloatingDhikr(ctx, text, durationMs, null);
+        JSObject ret = new JSObject();
+        ret.put("shown", shown);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
     public void getNativeLastLocation(PluginCall call) {
         Context context = getContext();
         if (context == null) {
@@ -1700,12 +1796,379 @@ public class DeenSystemPlugin extends Plugin {
         call.resolve(ret);
     }
 
+    // ─── On-Demand Adhan & Quran Audio Downloaders ───
+    private final ConcurrentHashMap<String, AtomicBoolean> activeAdhanDownloads = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, AtomicBoolean> activeQuranDownloads = new ConcurrentHashMap<>();
+
+    private File getAdhanAudioDir() {
+        Context ctx = getContext();
+        if (ctx == null) return null;
+        File dir = new File(ctx.getFilesDir(), "adhan_audio");
+        if (!dir.exists()) //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+        return dir;
+    }
+
+    private File getQuranAudioDir() {
+        Context ctx = getContext();
+        if (ctx == null) return null;
+        File dir = new File(ctx.getFilesDir(), "quran_audio");
+        if (!dir.exists()) //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+        return dir;
+    }
+
+    private static boolean isAllowedAdhanUrl(String rawUrl) {
+        if (rawUrl == null) return false;
+        try {
+            Uri uri = Uri.parse(rawUrl.trim());
+            if (!"https".equalsIgnoreCase(uri.getScheme())) return false;
+            String host = uri.getHost();
+            if (host == null) return false;
+            String h = host.toLowerCase(Locale.US);
+            return "raw.githubusercontent.com".equals(h)
+                || "cdn.jsdelivr.net".equals(h)
+                || "archive.org".equals(h)
+                || h.endsWith(".archive.org");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static boolean isAllowedQuranAudioUrl(String rawUrl) {
+        if (rawUrl == null) return false;
+        try {
+            Uri uri = Uri.parse(rawUrl.trim());
+            if (!"https".equalsIgnoreCase(uri.getScheme())) return false;
+            String host = uri.getHost();
+            if (host == null) return false;
+            String h = host.toLowerCase(Locale.US);
+            return "download.quranicaudio.com".equals(h)
+                || "cdn.mp3quran.net".equals(h)
+                || "everyayah.com".equals(h)
+                || h.endsWith(".mp3quran.net")
+                || "archive.org".equals(h)
+                || h.endsWith(".archive.org");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    @PluginMethod
+    public void listDownloadedAdhans(PluginCall call) {
+        JSArray arr = new JSArray();
+        arr.put("adhan_islam_sobhi");
+        File dir = getAdhanAudioDir();
+        if (dir != null && dir.isDirectory()) {
+            File[] files = dir.listFiles();
+            if (files != null) {
+                for (File f : files) {
+                    String n = f.getName();
+                    if (n.endsWith(".mp3") && f.length() > 4096L) {
+                        arr.put(n.substring(0, n.length() - 4));
+                    }
+                }
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("ids", arr);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void downloadAdhanAudio(PluginCall call) {
+        String id = call.getString("id", "").replaceAll("[^a-zA-Z0-9_-]", "");
+        String urlStr = call.getString("url", "");
+        if (id.isEmpty() || !isAllowedAdhanUrl(urlStr)) {
+            call.reject("Invalid adhan id or url");
+            return;
+        }
+        File dir = getAdhanAudioDir();
+        if (dir == null) {
+            call.reject("Storage unavailable");
+            return;
+        }
+        File target = new File(dir, id + ".mp3");
+        if (target.exists() && target.length() > 4096L) {
+            JSObject ret = new JSObject();
+            ret.put("success", true);
+            ret.put("alreadyDownloaded", true);
+            ret.put("id", id);
+            call.resolve(ret);
+            return;
+        }
+        if (activeAdhanDownloads.containsKey(id)) {
+            JSObject ret = new JSObject();
+            ret.put("success", true);
+            ret.put("alreadyDownloading", true);
+            call.resolve(ret);
+            return;
+        }
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
+        activeAdhanDownloads.put(id, cancelled);
+        JSObject startRet = new JSObject();
+        startRet.put("success", true);
+        startRet.put("started", true);
+        call.resolve(startRet);
+
+        final String initialUrl = urlStr.trim();
+        storyDownloadExecutor.execute(() -> {
+            File tmp = new File(dir, id + ".mp3.tmp");
+            HttpURLConnection conn = null;
+            try {
+                String currentUrl = initialUrl;
+                for (int redirects = 0; redirects <= 5; redirects++) {
+                    if (!isAllowedAdhanUrl(currentUrl)) throw new Exception("Blocked URL");
+                    if (cancelled.get()) {
+                        JSObject ev = new JSObject(); ev.put("id", id); ev.put("status", "cancelled");
+                        notifyListeners("adhanDownloadProgress", ev);
+                        return;
+                    }
+                    URL u = new URL(currentUrl);
+                    conn = (HttpURLConnection) u.openConnection();
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(30000);
+                    conn.setRequestProperty("User-Agent", "DeenApp/1.6");
+                    int code = conn.getResponseCode();
+                    if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                        String loc = conn.getHeaderField("Location");
+                        conn.disconnect(); conn = null;
+                        if (loc == null || loc.isEmpty()) throw new Exception("Invalid redirect");
+                        currentUrl = new URL(u, loc).toString();
+                        continue;
+                    }
+                    if (code < 200 || code >= 300) throw new Exception("HTTP " + code);
+                    break;
+                }
+                if (conn == null) throw new Exception("Too many redirects");
+                long totalBytes = conn.getContentLengthLong();
+                long downloaded = 0L;
+                int lastPct = -1;
+                try (InputStream in = new BufferedInputStream(conn.getInputStream());
+                     FileOutputStream out = new FileOutputStream(tmp)) {
+                    byte[] buf = new byte[16384];
+                    int read;
+                    while ((read = in.read(buf)) != -1) {
+                        if (cancelled.get()) {
+                            JSObject ev = new JSObject(); ev.put("id", id); ev.put("status", "cancelled");
+                            notifyListeners("adhanDownloadProgress", ev);
+                            return;
+                        }
+                        out.write(buf, 0, read);
+                        downloaded += read;
+                        int pct = totalBytes > 0 ? (int) Math.min(99, (downloaded * 100L) / totalBytes) : 0;
+                        if (pct - lastPct >= 3 || pct == 0) {
+                            lastPct = pct;
+                            JSObject ev = new JSObject(); ev.put("id", id); ev.put("status", "downloading"); ev.put("progress", pct);
+                            notifyListeners("adhanDownloadProgress", ev);
+                        }
+                    }
+                    out.flush();
+                }
+                if (downloaded < 4096L) throw new Exception("Empty adhan audio");
+                if (target.exists()) //noinspection ResultOfMethodCallIgnored
+                    target.delete();
+                if (!tmp.renameTo(target)) throw new Exception("Rename failed");
+                JSObject doneEv = new JSObject(); doneEv.put("id", id); doneEv.put("status", "done"); doneEv.put("progress", 100);
+                notifyListeners("adhanDownloadProgress", doneEv);
+            } catch (Exception e) {
+                if (tmp.exists()) //noinspection ResultOfMethodCallIgnored
+                    tmp.delete();
+                JSObject errEv = new JSObject(); errEv.put("id", id); errEv.put("status", "error"); errEv.put("message", e.getMessage());
+                notifyListeners("adhanDownloadProgress", errEv);
+            } finally {
+                if (conn != null) conn.disconnect();
+                activeAdhanDownloads.remove(id);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void cancelAdhanDownload(PluginCall call) {
+        String id = call.getString("id", "").replaceAll("[^a-zA-Z0-9_-]", "");
+        AtomicBoolean f = activeAdhanDownloads.get(id);
+        if (f != null) f.set(true);
+        JSObject ret = new JSObject(); ret.put("success", true); call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void deleteAdhanAudio(PluginCall call) {
+        String id = call.getString("id", "").replaceAll("[^a-zA-Z0-9_-]", "");
+        File dir = getAdhanAudioDir();
+        if (dir != null && !id.isEmpty()) {
+            File f = new File(dir, id + ".mp3");
+            if (f.exists()) //noinspection ResultOfMethodCallIgnored
+                f.delete();
+        }
+        JSObject ret = new JSObject(); ret.put("success", true); call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void listDownloadedQuranSurahs(PluginCall call) {
+        String reciterId = call.getString("reciterId", "").replaceAll("[^a-zA-Z0-9._-]", "_");
+        JSArray arr = new JSArray();
+        File root = getQuranAudioDir();
+        if (root != null && !reciterId.isEmpty()) {
+            File rDir = new File(root, reciterId);
+            if (rDir.isDirectory()) {
+                File[] files = rDir.listFiles();
+                if (files != null) {
+                    for (File f : files) {
+                        String n = f.getName();
+                        if (n.endsWith(".mp3") && f.length() > 4096L) {
+                            try {
+                                int s = Integer.parseInt(n.substring(0, n.length() - 4));
+                                JSObject o = new JSObject();
+                                o.put("surah", s);
+                                o.put("path", f.getAbsolutePath());
+                                arr.put(o);
+                            } catch (NumberFormatException ignored) {}
+                        }
+                    }
+                }
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("files", arr);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void downloadQuranSurah(PluginCall call) {
+        String reciterId = call.getString("reciterId", "");
+        String safeReciter = reciterId.replaceAll("[^a-zA-Z0-9._-]", "_");
+        int surah = call.getInt("surah", -1);
+        String urlStr = call.getString("url", "");
+        if (safeReciter.isEmpty() || surah < 1 || surah > 114 || !isAllowedQuranAudioUrl(urlStr)) {
+            call.reject("Invalid reciter, surah or url");
+            return;
+        }
+        File root = getQuranAudioDir();
+        if (root == null) { call.reject("Storage unavailable"); return; }
+        File rDir = new File(root, safeReciter);
+        if (!rDir.exists()) //noinspection ResultOfMethodCallIgnored
+            rDir.mkdirs();
+        File target = new File(rDir, surah + ".mp3");
+        if (target.exists() && target.length() > 4096L) {
+            JSObject ret = new JSObject();
+            ret.put("success", true);
+            ret.put("alreadyDownloaded", true);
+            ret.put("path", target.getAbsolutePath());
+            call.resolve(ret);
+            return;
+        }
+        String key = safeReciter + ":" + surah;
+        if (activeQuranDownloads.containsKey(key)) {
+            JSObject ret = new JSObject();
+            ret.put("success", true);
+            ret.put("alreadyDownloading", true);
+            call.resolve(ret);
+            return;
+        }
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
+        activeQuranDownloads.put(key, cancelled);
+        JSObject startRet = new JSObject();
+        startRet.put("success", true);
+        startRet.put("started", true);
+        call.resolve(startRet);
+
+        final String initialUrl = urlStr.trim();
+        storyDownloadExecutor.execute(() -> {
+            File tmp = new File(rDir, surah + ".mp3.tmp");
+            HttpURLConnection conn = null;
+            try {
+                String currentUrl = initialUrl;
+                for (int redirects = 0; redirects <= 5; redirects++) {
+                    if (!isAllowedQuranAudioUrl(currentUrl)) throw new Exception("Blocked URL");
+                    if (cancelled.get()) {
+                        JSObject ev = new JSObject(); ev.put("reciterId", reciterId); ev.put("surah", surah); ev.put("status", "cancelled");
+                        notifyListeners("quranAudioDownloadProgress", ev);
+                        return;
+                    }
+                    URL u = new URL(currentUrl);
+                    conn = (HttpURLConnection) u.openConnection();
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(30000);
+                    conn.setRequestProperty("User-Agent", "DeenApp/1.6");
+                    int code = conn.getResponseCode();
+                    if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                        String loc = conn.getHeaderField("Location");
+                        conn.disconnect(); conn = null;
+                        if (loc == null || loc.isEmpty()) throw new Exception("Invalid redirect");
+                        currentUrl = new URL(u, loc).toString();
+                        continue;
+                    }
+                    if (code < 200 || code >= 300) throw new Exception("HTTP " + code);
+                    break;
+                }
+                if (conn == null) throw new Exception("Too many redirects");
+                long totalBytes = conn.getContentLengthLong();
+                long downloaded = 0L;
+                int lastPct = -1;
+                try (InputStream in = new BufferedInputStream(conn.getInputStream());
+                     FileOutputStream out = new FileOutputStream(tmp)) {
+                    byte[] buf = new byte[16384];
+                    int read;
+                    while ((read = in.read(buf)) != -1) {
+                        if (cancelled.get()) {
+                            JSObject ev = new JSObject(); ev.put("reciterId", reciterId); ev.put("surah", surah); ev.put("status", "cancelled");
+                            notifyListeners("quranAudioDownloadProgress", ev);
+                            return;
+                        }
+                        out.write(buf, 0, read);
+                        downloaded += read;
+                        int pct = totalBytes > 0 ? (int) Math.min(99, (downloaded * 100L) / totalBytes) : 0;
+                        if (pct - lastPct >= 2 || pct == 0) {
+                            lastPct = pct;
+                            JSObject ev = new JSObject(); ev.put("reciterId", reciterId); ev.put("surah", surah); ev.put("status", "downloading"); ev.put("progress", pct);
+                            notifyListeners("quranAudioDownloadProgress", ev);
+                        }
+                    }
+                    out.flush();
+                }
+                if (downloaded < 4096L) throw new Exception("Empty quran audio");
+                if (target.exists()) //noinspection ResultOfMethodCallIgnored
+                    target.delete();
+                if (!tmp.renameTo(target)) throw new Exception("Rename failed");
+                JSObject doneEv = new JSObject(); doneEv.put("reciterId", reciterId); doneEv.put("surah", surah); doneEv.put("status", "done"); doneEv.put("progress", 100); doneEv.put("path", target.getAbsolutePath());
+                notifyListeners("quranAudioDownloadProgress", doneEv);
+            } catch (Exception e) {
+                if (tmp.exists()) //noinspection ResultOfMethodCallIgnored
+                    tmp.delete();
+                JSObject errEv = new JSObject(); errEv.put("reciterId", reciterId); errEv.put("surah", surah); errEv.put("status", "error"); errEv.put("message", e.getMessage());
+                notifyListeners("quranAudioDownloadProgress", errEv);
+            } finally {
+                if (conn != null) conn.disconnect();
+                activeQuranDownloads.remove(key);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void cancelQuranSurahDownload(PluginCall call) {
+        String safeReciter = call.getString("reciterId", "").replaceAll("[^a-zA-Z0-9._-]", "_");
+        int surah = call.getInt("surah", -1);
+        AtomicBoolean f = activeQuranDownloads.get(safeReciter + ":" + surah);
+        if (f != null) f.set(true);
+        JSObject ret = new JSObject(); ret.put("success", true); call.resolve(ret);
+    }
+
     @Override
     protected void handleOnDestroy() {
         QuranAudioService.setMediaControlListener(null);
         geocodeExecutor.shutdownNow();
         updateDownloadCancelled.set(true);
         updateDownloadExecutor.shutdownNow();
+        for (AtomicBoolean flag : activeAdhanDownloads.values()) {
+            flag.set(true);
+        }
+        activeAdhanDownloads.clear();
+        for (AtomicBoolean flag : activeQuranDownloads.values()) {
+            flag.set(true);
+        }
+        activeQuranDownloads.clear();
         for (AtomicBoolean flag : activeStoryDownloads.values()) {
             flag.set(true);
         }

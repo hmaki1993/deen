@@ -21,6 +21,8 @@ import { syncWidgetLang } from './i18n/index.js';
 import { initStoryAudioBar } from './components/story-audio-bar.js';
 import { initStoriesOfflineState, storyAudioPlayer } from './api/stories.js';
 import { audioPlayer } from './api/audio.js';
+import { initAnalytics } from './utils/analytics.js';
+import { initFloatingDhikr } from './utils/floating-dhikr.js';
 
 // Pages (Root keep-alive tabs eager; heavy subpages lazy-loaded for fast cold boot & low RAM)
 import { render as renderHome, activate as activateHome, deactivate as deactivateHome, cleanup as cleanupHome } from './pages/home.js';
@@ -31,24 +33,42 @@ import { render as renderPrayer, activate as activatePrayer, deactivate as deact
 import { render as renderQibla, activate as activateQibla, deactivate as deactivateQibla, cleanup as cleanupQibla } from './pages/qibla.js';
 import { render as renderStoriesList, activate as activateStoriesList } from './pages/stories-list.js';
 
+let _mushafMod = null;
 let _mushafModPromise = null;
 const loadMushafReader = () =>
-  (_mushafModPromise ??= import('./pages/mushaf-reader.js').catch((err) => {
-    _mushafModPromise = null;
-    throw err;
-  }));
+  (_mushafModPromise ??= import('./pages/mushaf-reader.js')
+    .then((mod) => {
+      _mushafMod = mod;
+      return mod;
+    })
+    .catch((err) => {
+      _mushafModPromise = null;
+      throw err;
+    }));
+let _azkarViewMod = null;
 let _azkarViewModPromise = null;
 const loadAzkarView = () =>
-  (_azkarViewModPromise ??= import('./pages/azkar-view.js').catch((err) => {
-    _azkarViewModPromise = null;
-    throw err;
-  }));
+  (_azkarViewModPromise ??= import('./pages/azkar-view.js')
+    .then((mod) => {
+      _azkarViewMod = mod;
+      return mod;
+    })
+    .catch((err) => {
+      _azkarViewModPromise = null;
+      throw err;
+    }));
+let _storyViewMod = null;
 let _storyViewModPromise = null;
 const loadStoryView = () =>
-  (_storyViewModPromise ??= import('./pages/story-view.js').catch((err) => {
-    _storyViewModPromise = null;
-    throw err;
-  }));
+  (_storyViewModPromise ??= import('./pages/story-view.js')
+    .then((mod) => {
+      _storyViewMod = mod;
+      return mod;
+    })
+    .catch((err) => {
+      _storyViewModPromise = null;
+      throw err;
+    }));
 
 let currentNavToken = 0;
 
@@ -98,10 +118,8 @@ window.__deenHandleBack = function () {
     return true;
   }
 
-  // 1b. Close open Prayer calibration / city / onboarding permissions sheet if open
-  const onboardingPerms = document.getElementById('onboarding-perms-backdrop');
-  if (onboardingPerms) {
-    onboardingPerms.querySelector('#perms-sheet-skip')?.click();
+  // 1b. Mandatory onboarding blocks hardware Back until completed
+  if (window.__deenOnboardingActive || document.getElementById('onboarding-perms-backdrop')) {
     return true;
   }
 
@@ -214,6 +232,14 @@ function initApp() {
   initTheme();
   initFastTap();
 
+  // Always schedule updater upfront so future OTA cards can never be blocked by downstream UI issues
+  window.__deenCheckUpdate = () => checkForAppUpdate({ force: true });
+  setTimeout(() => {
+    checkForAppUpdate().catch(() => {});
+  }, 800);
+  initAnalytics();
+  initFloatingDhikr();
+
   const app = document.getElementById('app');
   app.innerHTML = `
     ${renderHeader()}
@@ -243,6 +269,11 @@ function initApp() {
 
   const openMushafRoute = (container, surahId, ayahId = null, startInMemorize = false) => {
     const token = ++currentNavToken;
+    if (_mushafMod) {
+      _mushafMod.render(container, surahId, ayahId, startInMemorize);
+      setCleanup(_mushafMod.cleanup);
+      return;
+    }
     loadMushafReader()
       .then((mod) => {
         if (token !== currentNavToken) return;
@@ -281,6 +312,11 @@ function initApp() {
   route('/azkar/:category', (container, params) => {
     const token = ++currentNavToken;
     const cat = params.category;
+    if (_azkarViewMod) {
+      _azkarViewMod.render(container, cat);
+      setCleanup(_azkarViewMod.cleanup);
+      return;
+    }
     const load = () => {
       loadAzkarView()
         .then((mod) => {
@@ -304,6 +340,11 @@ function initApp() {
   route('/stories/:id', (container, params) => {
     const token = ++currentNavToken;
     const storyId = params.id;
+    if (_storyViewMod) {
+      _storyViewMod.render(container, storyId);
+      setCleanup(_storyViewMod.cleanup);
+      return;
+    }
     const load = () => {
       loadStoryView()
         .then((mod) => {
@@ -368,7 +409,6 @@ function initApp() {
 
   initRouter(pageContainer);
   initStoryAudioBar();
-  initStoriesOfflineState().catch(() => {});
   try {
     window.Capacitor?.Plugins?.DeenSystem?.addListener?.('mediaControlAction', (ev) => {
       const action = String(ev?.action || '').trim();
@@ -467,7 +507,17 @@ function initApp() {
   // Lightweight active tab toggle (zero DOM rebuild on route change!)
   window.addEventListener('hashchange', updateNavbarActive);
 
-  // Pre-warm all 6 root tab panes + fonts right after first paint so even the VERY FIRST tap is 0ms!
+  // Pre-warm all 6 root tab panes + fonts right after first paint without blocking main thread
+  const runWhenIdle = (fn, delayMs) => {
+    setTimeout(() => {
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(() => fn(), { timeout: 900 });
+      } else {
+        fn();
+      }
+    }, delayMs);
+  };
+
   requestAnimationFrame(() => {
     setTimeout(() => {
       try {
@@ -475,33 +525,39 @@ function initApp() {
         getCategories();
         getInstantCachedPrayerData();
         getTasbeehState().catch(() => {});
-        prewarmTabs(['/', '/quran', '/tasbeeh', '/azkar', '/prayer', '/qibla', '/stories']);
+        prewarmTabs(['/quran', '/prayer', '/tasbeeh', '/azkar', '/qibla', '/stories']);
         if (document.fonts && document.fonts.load) {
           document.fonts.load('700 1.7rem "Aref Ruqaa"', 'دِينٌ').catch(() => {});
-          document.fonts.load('700 1.15rem "Amiri"', 'سورة الفاتحة').catch(() => {});
-          document.fonts.load('400 1.15rem "Amiri"', 'سورة الفاتحة').catch(() => {});
-          document.fonts.load('400 1.2rem "Uthmanic Hafs"', 'بسم الله').catch(() => {});
-          document.fonts.load('400 1.2rem "Amiri Quran"', 'بسم الله').catch(() => {});
           document.fonts.load('700 1rem "Cairo"', 'دين').catch(() => {});
           document.fonts.load('600 0.85rem "Plus Jakarta Sans"', 'Al-Fatiha').catch(() => {});
         }
       } catch {
         // Ignore warmup failures
       }
-    }, 10);
-    setTimeout(() => {
+    }, 40);
+    runWhenIdle(() => {
+      if (document.fonts && document.fonts.load) {
+        document.fonts.load('700 1.15rem "Amiri"', 'سورة الفاتحة').catch(() => {});
+        document.fonts.load('400 1.15rem "Amiri"', 'سورة الفاتحة').catch(() => {});
+        document.fonts.load('400 1.2rem "Uthmanic Hafs"', 'بسم الله').catch(() => {});
+        document.fonts.load('400 1.2rem "Amiri Quran"', 'بسم الله').catch(() => {});
+      }
+    }, 900);
+    runWhenIdle(() => {
       loadMushafReader().catch(() => {});
-    }, 200);
-    setTimeout(() => {
+    }, 220);
+    runWhenIdle(() => {
       loadAzkarView().catch(() => {});
-    }, 350);
-    setTimeout(() => {
+    }, 360);
+    runWhenIdle(() => {
       loadStoryView().catch(() => {});
-    }, 500);
+    }, 520);
+    runWhenIdle(() => {
+      initStoriesOfflineState().catch(() => {});
+    }, 1400);
   });
 
   // On first launch, prompt for required permissions upfront, then sync location & 7-day Adhan alarms
-  window.__deenCheckUpdate = () => checkForAppUpdate({ force: true });
   setTimeout(() => {
     maybeRunFirstLaunchPermissionsFlow((forceLocation) => {
       initStartupLocationAndAdhanSync(Boolean(forceLocation));

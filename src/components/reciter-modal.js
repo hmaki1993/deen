@@ -4,8 +4,21 @@
  * and live Voice Preview next to every reciter.
  */
 
+import { Capacitor } from '@capacitor/core';
 import { t, getLang } from '../i18n/index.js';
-import { RECITERS, getReciterPreviewUrl, audioPlayer } from '../api/audio.js';
+import {
+  RECITERS,
+  getReciterPreviewUrl,
+  audioPlayer,
+  isReciterAvailableForSurah,
+  getReciterUnavailableMessage,
+  isSurahDownloadedForReciter,
+  loadDownloadedSurahsForReciter,
+  loadAllDownloadedQuranSurahs,
+  getFullSurahAudioUrlForReciter,
+  setDownloadedSurahPath,
+  setWebSurahBlobUrl,
+} from '../api/audio.js';
 import { getReciter, setReciter } from '../utils/storage.js';
 import { normalizeArabicWords } from '../utils/arabic.js';
 import { escapeHtml } from '../utils/helpers.js';
@@ -14,6 +27,9 @@ import { showToast } from '../utils/toast.js';
 let previewAudio = null;
 let previewingId = null;
 let previewAutoStopTimer = null;
+let lastClosedAt = 0;
+let activeSurahGetter = null;
+let syncedNativeDownloads = false;
 
 const PLAY_ICON_SVG =
   '<svg class="reciter-preview-ico-play" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="7 4 20 12 7 20"/></svg>';
@@ -138,6 +154,7 @@ export function renderReciterModal() {
       <div class="reciter-search-wrap">
         <svg class="reciter-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7.5"/><path d="M20 20l-3.5-3.5"/></svg>
         <input type="search" id="reciter-search" class="reciter-search-input" placeholder="${isAr ? 'ابحث عن قارئ...' : 'Search reciters...'}" autocomplete="off" />
+        <button type="button" id="reciter-search-clear" class="reciter-search-clear hidden" aria-label="${isAr ? 'مسح البحث' : 'Clear search'}">×</button>
       </div>
 
       <div class="reciter-page-content">
@@ -153,6 +170,11 @@ export function renderReciterModal() {
                 <span class="reciter-row__info">
                   <span class="reciter-row__name">${escapeHtml(name)}</span>
                   ${meta ? `<span class="reciter-row__meta">${escapeHtml(meta)}</span>` : ''}
+                  <div class="inline-dl-progress hidden" data-reciter-prog="${r.id}">
+                    <div class="inline-dl-progress__bar"><div class="inline-dl-progress__fill" style="width:0%"></div></div>
+                    <span class="inline-dl-progress__pct" dir="ltr">0%</span>
+                  </div>
+                  <span class="reciter-row__dl-done hidden" data-reciter-done="${r.id}">✓ ${isAr ? 'اكتمل التحميل' : 'Download complete'}</span>
                 </span>
                 <span class="reciter-row__check" aria-hidden="true">${CHECK_SVG}</span>
               </button>
@@ -168,13 +190,35 @@ export function renderReciterModal() {
 }
 
 export function closeReciterModal() {
+  lastClosedAt = performance.now();
   stopReciterPreview();
+  document.getElementById('reciter-search')?.blur?.();
   const modal = document.getElementById('reciter-modal');
   if (modal) modal.classList.add('hidden');
   document.body.classList.remove('modal-open');
 }
 
+function getModalTargetSurahNum() {
+  return (
+    Number(audioPlayer?.surahNumber) ||
+    (typeof activeSurahGetter === 'function' ? Number(activeSurahGetter()) : 0) ||
+    1
+  );
+}
+
+function syncDownloadedBadges() {
+  const modal = document.getElementById('reciter-modal');
+  if (!modal) return;
+  const surahNum = getModalTargetSurahNum();
+  modal.querySelectorAll('[data-reciter-done]').forEach((el) => {
+    const id = el.dataset.reciterDone;
+    const isDl = Boolean(id && isSurahDownloadedForReciter(id, surahNum));
+    el.classList.toggle('hidden', !isDl);
+  });
+}
+
 export function openReciterModal() {
+  if (performance.now() - lastClosedAt < 380) return;
   const modal = document.getElementById('reciter-modal');
   if (!modal) return;
 
@@ -182,6 +226,7 @@ export function openReciterModal() {
   if (searchInput && searchInput.value) {
     searchInput.value = '';
   }
+  document.getElementById('reciter-search-clear')?.classList.add('hidden');
   const currentId = getReciter();
   const isAr = getLang() === 'ar';
   const currentRec = RECITERS.find((r) => r.id === currentId) || RECITERS[0];
@@ -192,6 +237,16 @@ export function openReciterModal() {
     row.style.display = '';
     row.classList.toggle('active', row.dataset.id === currentId);
   });
+
+  syncDownloadedBadges();
+  if (!syncedNativeDownloads) {
+    loadAllDownloadedQuranSurahs()
+      .then(() => {
+        syncedNativeDownloads = true;
+        syncDownloadedBadges();
+      })
+      .catch(() => {});
+  }
 
   modal.classList.remove('hidden');
   document.body.classList.add('modal-open');
@@ -204,16 +259,20 @@ export function openReciterModal() {
   });
 }
 
-export function initReciterModalEvents(onReciterChanged) {
+export function initReciterModalEvents(onReciterChanged, getActiveSurahNum) {
+  activeSurahGetter = typeof getActiveSurahNum === 'function' ? getActiveSurahNum : null;
   document.getElementById('close-reciter-modal')?.addEventListener('click', closeReciterModal);
 
   const searchInput = document.getElementById('reciter-search');
+  const searchClearBtn = document.getElementById('reciter-search-clear');
   const list = document.getElementById('reciter-list');
   const scrollWrap = list?.closest('.reciter-page-content');
 
-  searchInput?.addEventListener('input', () => {
+  const filterList = () => {
     if (!list) return;
-    const q = normalizeArabicWords(searchInput.value || '').trim().toLowerCase();
+    const raw = searchInput?.value || '';
+    if (searchClearBtn) searchClearBtn.classList.toggle('hidden', !raw.trim());
+    const q = normalizeArabicWords(raw).trim().toLowerCase();
     const rows = list.querySelectorAll('.reciter-row');
     for (const row of rows) {
       if (!q) {
@@ -223,6 +282,13 @@ export function initReciterModalEvents(onReciterChanged) {
       const hay = row.dataset.search || '';
       row.style.display = hay.includes(q) ? '' : 'none';
     }
+  };
+
+  searchInput?.addEventListener('input', filterList);
+  searchClearBtn?.addEventListener('click', () => {
+    if (searchInput) searchInput.value = '';
+    filterList();
+    searchInput?.focus();
   });
 
   let lastReciterScrollAt = 0;
@@ -272,7 +338,34 @@ export function initReciterModalEvents(onReciterChanged) {
     { passive: true }
   );
 
-  list?.addEventListener('click', (e) => {
+  const finishSelection = (chosenId) => {
+    list.querySelectorAll('.reciter-row').forEach((row) => {
+      row.classList.toggle('active', row.dataset.id === chosenId);
+    });
+    const isAr = getLang() === 'ar';
+    const chosenRec = RECITERS.find((r) => r.id === chosenId);
+    const subEl = document.getElementById('reciter-current-sub');
+    if (subEl && chosenRec) {
+      subEl.textContent = getReciterDisplayLabel(chosenRec, isAr);
+    }
+    setReciter(chosenId);
+    syncDownloadedBadges();
+    // Stay inside the reciter list so user sees "✓ اكتمل التحميل" & closes with X whenever ready
+    if (onReciterChanged) onReciterChanged(false);
+  };
+
+  let activeReciterDl = null;
+  const setReciterRowProg = (id, pct, visible) => {
+    const box = list?.querySelector(`[data-reciter-prog="${id}"]`);
+    if (!box) return;
+    box.classList.toggle('hidden', !visible);
+    const fill = box.querySelector('.inline-dl-progress__fill');
+    const lbl = box.querySelector('.inline-dl-progress__pct');
+    if (fill) fill.style.width = `${pct}%`;
+    if (lbl) lbl.textContent = `${pct}%`;
+  };
+
+  list?.addEventListener('click', async (e) => {
     if (e.detail > 0 && (didDrag || performance.now() - lastReciterScrollAt < 160)) {
       didDrag = false;
       return;
@@ -293,20 +386,87 @@ export function initReciterModalEvents(onReciterChanged) {
     if (!chosenId) return;
 
     stopReciterPreview();
-    list.querySelectorAll('.reciter-row').forEach((row) => {
-      row.classList.toggle('active', row.dataset.id === chosenId);
-    });
-
-    const isAr = getLang() === 'ar';
-    const chosenRec = RECITERS.find((r) => r.id === chosenId);
-    const subEl = document.getElementById('reciter-current-sub');
-    if (subEl && chosenRec) {
-      subEl.textContent = getReciterDisplayLabel(chosenRec, isAr);
+    const surahNum =
+      Number(audioPlayer?.surahNumber) ||
+      (typeof getActiveSurahNum === 'function' ? Number(getActiveSurahNum()) : 0) ||
+      0;
+    if (surahNum && !isReciterAvailableForSurah(chosenId, surahNum)) {
+      showToast(getReciterUnavailableMessage(chosenId), 'info', 2600);
+      return;
     }
 
-    setReciter(chosenId);
-    closeReciterModal();
+    const dlUrl = surahNum ? getFullSurahAudioUrlForReciter(chosenId, surahNum) : null;
+    if (!surahNum || !dlUrl) {
+      finishSelection(chosenId);
+      return;
+    }
 
-    if (onReciterChanged) onReciterChanged();
+    await loadDownloadedSurahsForReciter(chosenId);
+    if (isSurahDownloadedForReciter(chosenId, surahNum)) {
+      finishSelection(chosenId);
+      return;
+    }
+
+    if (activeReciterDl) return;
+    activeReciterDl = chosenId;
+    setReciterRowProg(chosenId, 0, true);
+
+    if (Capacitor.isNativePlatform() && Capacitor.Plugins?.DeenSystem?.downloadQuranSurah) {
+      let sub = null;
+      const done = (ok, path) => {
+        try { sub?.remove?.(); } catch {}
+        activeReciterDl = null;
+        if (ok) {
+          if (path) setDownloadedSurahPath(chosenId, surahNum, path);
+          setReciterRowProg(chosenId, 0, false);
+          finishSelection(chosenId);
+        } else {
+          setReciterRowProg(chosenId, 0, false);
+          showToast(t('audio_error'), 'error', 2200);
+        }
+      };
+      try {
+        sub = await Capacitor.Plugins.DeenSystem.addListener('quranAudioDownloadProgress', (ev) => {
+          if (ev?.reciterId !== chosenId || Number(ev?.surah) !== surahNum) return;
+          if (ev.status === 'downloading') setReciterRowProg(chosenId, Number(ev.progress) || 0, true);
+          else if (ev.status === 'done') done(true, ev.path);
+          else if (ev.status === 'error' || ev.status === 'cancelled') done(false);
+        });
+        const res = await Capacitor.Plugins.DeenSystem.downloadQuranSurah({ reciterId: chosenId, surah: surahNum, url: dlUrl });
+        if (res?.alreadyDownloaded) done(true, res.path);
+        else if (!res?.started && !res?.alreadyDownloading) done(false);
+      } catch {
+        done(false);
+      }
+      return;
+    }
+
+    // Web progressive download with live % bar
+    try {
+      const resp = await fetch(dlUrl);
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const total = Number(resp.headers.get('content-length')) || 0;
+      if (resp.body && total > 0) {
+        const reader = resp.body.getReader();
+        const chunks = [];
+        let loaded = 0;
+        while (true) {
+          const { done: fin, value } = await reader.read();
+          if (fin) break;
+          chunks.push(value);
+          loaded += value.length;
+          setReciterRowProg(chosenId, Math.min(99, Math.round((loaded / total) * 100)), true);
+        }
+        const blob = new Blob(chunks, { type: 'audio/mpeg' });
+        setWebSurahBlobUrl(chosenId, surahNum, URL.createObjectURL(blob));
+      }
+      setReciterRowProg(chosenId, 0, false);
+      activeReciterDl = null;
+      finishSelection(chosenId);
+    } catch {
+      setReciterRowProg(chosenId, 0, false);
+      activeReciterDl = null;
+      finishSelection(chosenId);
+    }
   });
 }

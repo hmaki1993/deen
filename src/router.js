@@ -15,6 +15,7 @@ const tabPanes = new Map(); // path -> { pane, def, mounted, scrollY }
 let activeTabPath = null;
 let activeSubpageCleanup = null;
 let prewarmTimers = [];
+let prewarmIdleIds = [];
 
 export function route(path, handlerOrDef) {
   routes[path] = handlerOrDef;
@@ -137,26 +138,51 @@ function deactivateCurrentView() {
 export function prewarmTabs(paths) {
   cancelPrewarm();
   if (!rootContainerEl || !Array.isArray(paths)) return;
-  let delay = 25;
-  for (const path of paths) {
-    const def = routes[path];
-    if (!def || !def.keepAlive || tabPanes.has(path)) continue;
-    const id = setTimeout(() => {
-      if (!rootContainerEl || tabPanes.has(path)) return;
-      try {
-        mountTabPane(path, def, false);
-      } catch (e) {
-        console.warn('Prewarm tab error:', path, e);
+  const queue = paths.filter((p) => {
+    const def = routes[p];
+    return def && def.keepAlive && !tabPanes.has(p);
+  });
+  if (queue.length === 0) return;
+
+  const scheduleNext = (idx) => {
+    if (idx >= queue.length || !rootContainerEl) return;
+    const runOne = () => {
+      if (!rootContainerEl) return;
+      const path = queue[idx];
+      const def = routes[path];
+      if (def && def.keepAlive && !tabPanes.has(path)) {
+        try {
+          mountTabPane(path, def, false);
+        } catch (e) {
+          console.warn('Prewarm tab error:', path, e);
+        }
       }
-    }, delay);
-    prewarmTimers.push(id);
-    delay += 65;
-  }
+      if (idx + 1 < queue.length) {
+        const nextId = setTimeout(() => scheduleNext(idx + 1), 45);
+        prewarmTimers.push(nextId);
+      }
+    };
+
+    if (typeof window.requestIdleCallback === 'function') {
+      const idleId = window.requestIdleCallback(runOne, { timeout: 200 });
+      prewarmIdleIds.push(idleId);
+    } else {
+      const tid = setTimeout(runOne, 60);
+      prewarmTimers.push(tid);
+    }
+  };
+
+  const startId = setTimeout(() => scheduleNext(0), 80);
+  prewarmTimers.push(startId);
 }
 
 function cancelPrewarm() {
   for (const id of prewarmTimers) clearTimeout(id);
   prewarmTimers = [];
+  if (typeof window.cancelIdleCallback === 'function') {
+    for (const id of prewarmIdleIds) window.cancelIdleCallback(id);
+  }
+  prewarmIdleIds = [];
 }
 
 /**
@@ -231,6 +257,7 @@ export function initRouter(container) {
 
   let handledHash = null;
   let lastFastNavAt = 0;
+  let pendingNavGhost = null;
 
   function runRouteNow(targetHash) {
     if (targetHash && window.location.hash !== targetHash) {
@@ -240,16 +267,17 @@ export function initRouter(container) {
     handleRoute();
   }
 
-  // 1. Instant 0ms hardware-touch navigation on fixed bottom navbar tabs (zero click delay!)
+  // 1. Instant 0ms hardware-touch navigation on fixed bottom navbar tabs & fixed back buttons (zero click delay!)
   document.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
-    const tabEl = e.target.closest('.bottom-nav .nav-tab');
+    const tabEl = e.target.closest('.bottom-nav .nav-tab, a.back-btn[href^="#/"], a.story-back-link[href^="#/"]');
     if (!tabEl) return;
     const targetHash = tabEl.getAttribute('href');
     if (!targetHash) return;
 
     e.preventDefault();
     lastFastNavAt = performance.now();
+    pendingNavGhost = { x: e.clientX, y: e.clientY, until: performance.now() + 450 };
 
     // 0ms immediate active icon highlight before route work
     const nav = tabEl.closest('.bottom-nav');
@@ -262,14 +290,13 @@ export function initRouter(container) {
     const currentHash = window.location.hash || '#/';
     if (currentHash !== targetHash) {
       runRouteNow(targetHash);
-    } else if (rootContainerEl && rootContainerEl.scrollTop > 40) {
+    } else if (nav && rootContainerEl && rootContainerEl.scrollTop > 40) {
       // Classic iOS tab bar behavior: tapping the active tab scrolls smoothly back to top
       rootContainerEl.scrollTo({ top: 0, behavior: 'smooth' });
     }
   }, { passive: false });
 
-  // 2. Zero-delay navigation for fixed links (0ms pointerdown) & scrollable section cards/links (0ms pointerup)
-  const INSTANT_LINK_SELECTOR = '.back-btn, .home-clock-prayer, .quran-continue-pill';
+  // 2. Zero-delay navigation for links/cards on pointerup (zero ghost-click bleed onto destination buttons)
   let cardDownPos = null;
   let cardDownLink = null;
   let lastRouterScrollAt = 0;
@@ -282,19 +309,11 @@ export function initRouter(container) {
 
   document.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
-    if (e.target.closest('.bottom-nav')) return;
+    pendingNavGhost = null;
+    if (e.target.closest('.bottom-nav, a.back-btn[href^="#/"], a.story-back-link[href^="#/"]')) return;
     if (e.target.closest('.bookmark-card__delete')) return;
     const linkEl = e.target.closest('a[href^="#/"]');
     if (!linkEl) return;
-
-    if (linkEl.matches(INSTANT_LINK_SELECTOR)) {
-      const targetHash = linkEl.getAttribute('href');
-      if (!targetHash || window.location.hash === targetHash) return;
-      linkEl.dispatchEvent(new CustomEvent('deen:link-activate', { bubbles: true }));
-      lastFastNavAt = performance.now();
-      runRouteNow(targetHash);
-      return;
-    }
 
     cardDownPos = { x: e.clientX, y: e.clientY };
     cardDownLink = linkEl;
@@ -306,13 +325,14 @@ export function initRouter(container) {
     const dist = Math.hypot(e.clientX - cardDownPos.x, e.clientY - cardDownPos.y);
     cardDownLink = null;
     cardDownPos = null;
-    if (dist > 24 || performance.now() - lastRouterScrollAt < 90) return;
+    if (dist > 28 || performance.now() - lastRouterScrollAt < 35) return;
     if (e.target.closest('.bookmark-card__delete')) return;
     const targetHash = linkEl.getAttribute('href');
     if (!targetHash || window.location.hash === targetHash) return;
     e.preventDefault();
     linkEl.dispatchEvent(new CustomEvent('deen:link-activate', { bubbles: true }));
     lastFastNavAt = performance.now();
+    pendingNavGhost = { x: e.clientX, y: e.clientY, until: performance.now() + 450 };
     runRouteNow(targetHash);
   }, { passive: false });
 
@@ -321,8 +341,24 @@ export function initRouter(container) {
     cardDownPos = null;
   }, { passive: true });
 
-  // Suppress redundant synthetic click after fast pointer navigation
+  // Suppress redundant synthetic click after fast pointer navigation (same link or same spot on destination page)
   document.addEventListener('click', (e) => {
+    if (pendingNavGhost) {
+      if (performance.now() <= pendingNavGhost.until) {
+        const isNavLink = Boolean(e.target.closest('a[href^="#/"]'));
+        const sameSpot =
+          (e.clientX !== 0 || e.clientY !== 0) &&
+          Math.hypot(e.clientX - pendingNavGhost.x, e.clientY - pendingNavGhost.y) < 48;
+        if (isNavLink || sameSpot) {
+          pendingNavGhost = null;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          return;
+        }
+      } else {
+        pendingNavGhost = null;
+      }
+    }
     if (performance.now() - lastFastNavAt < 380 && e.target.closest('a[href^="#/"]')) {
       e.preventDefault();
     }

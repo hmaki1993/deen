@@ -22,12 +22,221 @@ import org.json.JSONObject;
  */
 public class PrayerAlarmReceiver extends BroadcastReceiver {
     public static final String ACTION_FIRE_ALARM = "com.deen.app.FIRE_PRAYER_ALARM";
+    public static final String ACTION_FLOATING_DHIKR = "com.deen.app.FIRE_FLOATING_DHIKR";
     public static final String PREFS_NAME = "deen_prayer_alarms_prefs";
     public static final String KEY_ALARMS_JSON = "scheduled_alarms_json";
     public static final String KEY_ADHAN_ID = "selected_adhan_id";
     private static final String KEY_MAIN_ENABLED = "prayer_main_enabled";
     private static final String KEY_MUTED_PRAYERS_JSON = "muted_prayers_json";
     private static final String KEY_LAST_PRAYER_FIRE_MS = "last_prayer_fire_ms";
+    public static final String ACTION_DHIKR_CLOUD_CHECK = "com.deen.app.ACTION_DHIKR_CLOUD_CHECK";
+    public static final String KEY_FLOATING_DHIKR_INTERVAL_MIN = "floating_dhikr_admin_interval_v2";
+    public static final String KEY_FLOATING_DHIKR_DURATION_SEC = "floating_dhikr_admin_duration_sec_v2";
+    private static final String KEY_FLOATING_DHIKR_LIST_JSON = "floating_dhikr_list_json";
+    private static final String KEY_FLOATING_DHIKR_INDEX = "floating_dhikr_index";
+    public static final String KEY_LAST_SEEN_CLOUD_DHIKR = "floating_dhikr_last_seen_stamp";
+    private static final String KEY_FLOATING_DHIKR_NEXT_TRIGGER_MS = "floating_dhikr_next_trigger_ms";
+    private static final String CONFIG_MARKER = "__DEEN_CONFIG__";
+    private static final int DEFAULT_DHIKR_INTERVAL_MIN = 5;
+    private static final int DEFAULT_DHIKR_DURATION_SEC = 3;
+    private static final String TAG_DHIKR = "DeenDhikr";
+    private static final String DHIKR_CHANNEL_ID = "deen_dhikr_alerts_v1";
+    private static final int DHIKR_FALLBACK_NOTIF_ID = 78742;
+    private static final int FLOATING_DHIKR_ALARM_ID = 6000;
+    private static final int FLOATING_DHIKR_SHOW_ID = 16000;
+    private static final int DHIKR_CLOUD_CHECK_ALARM_ID = 6001;
+    private static final String SUPABASE_DHIKR_URL =
+        "https://ilkvsbxelujyjwrpmuwb.supabase.co/rest/v1/dhikr_broadcasts?is_active=eq.true&select=id,text_ar,text_en,is_pinned,priority,updated_at&order=is_pinned.desc,priority.desc,updated_at.desc";
+    public static final String SUPABASE_DHIKR_LATEST_URL =
+        "https://ilkvsbxelujyjwrpmuwb.supabase.co/rest/v1/dhikr_broadcasts?is_active=eq.true&text_ar=neq.__DEEN_CONFIG__&select=id,text_ar,text_en,is_pinned,updated_at&order=updated_at.desc&limit=1";
+    public static final String SUPABASE_PUBLISHABLE_KEY =
+        "sb_publishable_hb-m3xPtod7vgO4tguBTlQ_JyWdfjxR";
+
+    public static long getFloatingDhikrDurationMs(Context context) {
+        if (context == null) return DEFAULT_DHIKR_DURATION_SEC * 1000L;
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        int sec = prefs.getInt(KEY_FLOATING_DHIKR_DURATION_SEC, DEFAULT_DHIKR_DURATION_SEC);
+        return Math.max(2, Math.min(30, sec)) * 1000L;
+    }
+
+    public static void configureFloatingDhikr(Context context, int intervalMinutes, JSONArray items) {
+        configureFloatingDhikr(context, intervalMinutes, DEFAULT_DHIKR_DURATION_SEC, items, null);
+    }
+
+    public static void configureFloatingDhikr(Context context, int intervalMinutes, JSONArray items, String latestStamp) {
+        configureFloatingDhikr(context, intervalMinutes, DEFAULT_DHIKR_DURATION_SEC, items, latestStamp);
+    }
+
+    public static void configureFloatingDhikr(Context context, int intervalMinutes, int durationSeconds, JSONArray items, String latestStamp) {
+        if (context == null) return;
+        FloatingDhikrService.stop(context);
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        int prevInterval = prefs.getInt(KEY_FLOATING_DHIKR_INTERVAL_MIN, -1);
+        SharedPreferences.Editor ed = prefs.edit();
+        int safeInterval = Math.max(0, Math.min(1440, intervalMinutes));
+        int safeDurationSec = Math.max(2, Math.min(30, durationSeconds));
+        ed.putInt(KEY_FLOATING_DHIKR_INTERVAL_MIN, safeInterval);
+        ed.putInt(KEY_FLOATING_DHIKR_DURATION_SEC, safeDurationSec);
+        if (items != null) {
+            ed.putString(KEY_FLOATING_DHIKR_LIST_JSON, items.toString());
+        }
+        if (latestStamp != null && !latestStamp.isEmpty()) {
+            ed.putString(KEY_LAST_SEEN_CLOUD_DHIKR, latestStamp);
+        }
+        ed.apply();
+        if (safeInterval <= 0) {
+            scheduleNextFloatingDhikr(context, 0);
+            cancelDhikrCloudCheck(context);
+            return;
+        }
+        if (safeInterval != prevInterval) {
+            scheduleNextFloatingDhikr(context, safeInterval);
+        } else {
+            ensureFloatingDhikrScheduled(context);
+        }
+        if (safeInterval <= 2) {
+            cancelDhikrCloudCheck(context);
+        } else {
+            ensureDhikrCloudCheckScheduled(context);
+        }
+    }
+
+    public static void ensureFloatingDhikrScheduled(Context context) {
+        if (context == null) return;
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        int interval = prefs.getInt(KEY_FLOATING_DHIKR_INTERVAL_MIN, DEFAULT_DHIKR_INTERVAL_MIN);
+        if (interval <= 0) {
+            scheduleNextFloatingDhikr(context, 0);
+            return;
+        }
+        Intent intent = new Intent(context, PrayerAlarmReceiver.class);
+        intent.setAction(ACTION_FLOATING_DHIKR);
+        int noCreateFlags = PendingIntent.FLAG_NO_CREATE
+            | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+        PendingIntent existing = PendingIntent.getBroadcast(context, FLOATING_DHIKR_ALARM_ID, intent, noCreateFlags);
+        long now = System.currentTimeMillis();
+        long nextTriggerMs = prefs.getLong(KEY_FLOATING_DHIKR_NEXT_TRIGGER_MS, 0L);
+        long maxExpectedMs = now + Math.max(60_000L, interval * 60_000L) + 15_000L;
+        if (existing == null || nextTriggerMs <= now + 2_000L || nextTriggerMs > maxExpectedMs) {
+            scheduleNextFloatingDhikr(context, interval);
+        }
+    }
+
+    public static void ensureDhikrCloudCheckScheduled(Context context) {
+        if (context == null) return;
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        int interval = prefs.getInt(KEY_FLOATING_DHIKR_INTERVAL_MIN, DEFAULT_DHIKR_INTERVAL_MIN);
+        if (interval <= 2) {
+            cancelDhikrCloudCheck(context);
+            return;
+        }
+        long delayMs = PrayerPreReminderOverlay.isScreenUnlocked(context) ? 120_000L : 600_000L;
+        scheduleNextDhikrCloudCheck(context, delayMs);
+    }
+
+    private static void cancelDhikrCloudCheck(Context context) {
+        AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        Intent intent = new Intent(context, PrayerAlarmReceiver.class);
+        intent.setAction(ACTION_DHIKR_CLOUD_CHECK);
+        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT
+            | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+        PendingIntent pi = PendingIntent.getBroadcast(context, DHIKR_CLOUD_CHECK_ALARM_ID, intent, piFlags);
+        am.cancel(pi);
+        pi.cancel();
+    }
+
+    private static void scheduleNextDhikrCloudCheck(Context context, long delayMs) {
+        if (context == null) return;
+        AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        Intent intent = new Intent(context, PrayerAlarmReceiver.class);
+        intent.setAction(ACTION_DHIKR_CLOUD_CHECK);
+        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT
+            | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+        PendingIntent pi = PendingIntent.getBroadcast(context, DHIKR_CLOUD_CHECK_ALARM_ID, intent, piFlags);
+        long triggerAt = System.currentTimeMillis() + Math.max(10_000L, delayMs);
+        try {
+            AlarmManagerCompat.setExactAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, triggerAt, pi);
+        } catch (SecurityException ignored) {
+            AlarmManagerCompat.setAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, triggerAt, pi);
+        }
+    }
+
+    private static void scheduleNextFloatingDhikr(Context context, int intervalMinutes) {
+        if (context == null) return;
+        AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        Intent intent = new Intent(context, PrayerAlarmReceiver.class);
+        intent.setAction(ACTION_FLOATING_DHIKR);
+        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT
+            | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+        PendingIntent pi = PendingIntent.getBroadcast(context, FLOATING_DHIKR_ALARM_ID, intent, piFlags);
+        am.cancel(pi);
+        if (intervalMinutes <= 0) {
+            pi.cancel();
+            prefs.edit().remove(KEY_FLOATING_DHIKR_NEXT_TRIGGER_MS).apply();
+            return;
+        }
+        long delayMs = Math.max(60_000L, intervalMinutes * 60L * 1000L);
+        long triggerAt = System.currentTimeMillis() + delayMs;
+        prefs.edit().putLong(KEY_FLOATING_DHIKR_NEXT_TRIGGER_MS, triggerAt).apply();
+        boolean usedAlarmClock = false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            try {
+                Intent showIntent = new Intent(context, MainActivity.class);
+                showIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                PendingIntent showPi = PendingIntent.getActivity(context, FLOATING_DHIKR_SHOW_ID, showIntent, piFlags);
+                AlarmManager.AlarmClockInfo info = new AlarmManager.AlarmClockInfo(triggerAt, showPi);
+                am.setAlarmClock(info, pi);
+                usedAlarmClock = true;
+            } catch (SecurityException ignored) {
+            }
+        }
+        if (!usedAlarmClock) {
+            try {
+                AlarmManagerCompat.setExactAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, triggerAt, pi);
+            } catch (SecurityException ignored) {
+                AlarmManagerCompat.setAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, triggerAt, pi);
+            }
+        }
+        android.util.Log.w(TAG_DHIKR, "scheduled_periodic intervalMin=" + intervalMinutes + " inSec=" + (delayMs / 1000L) + " alarmClock=" + usedAlarmClock);
+    }
+
+    public static String pickNextFloatingDhikrText(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        boolean isAr = "ar".equals(TasbeehStore.getWidgetLang(context));
+        String raw = prefs.getString(KEY_FLOATING_DHIKR_LIST_JSON, "[]");
+        try {
+            JSONArray arr = new JSONArray(raw);
+            if (arr.length() > 0) {
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject obj = arr.optJSONObject(i);
+                    if (obj != null && obj.optBoolean("is_pinned", false)) {
+                        String ar = obj.optString("text_ar", "");
+                        String en = obj.optString("text_en", "");
+                        String t = isAr ? (!ar.isEmpty() ? ar : en) : (!en.isEmpty() ? en : ar);
+                        if (!t.isEmpty()) return t;
+                    }
+                }
+                int idx = prefs.getInt(KEY_FLOATING_DHIKR_INDEX, 0);
+                if (idx < 0 || idx >= arr.length()) idx = 0;
+                JSONObject item = arr.optJSONObject(idx);
+                prefs.edit().putInt(KEY_FLOATING_DHIKR_INDEX, (idx + 1) % arr.length()).apply();
+                if (item != null) {
+                    String ar = item.optString("text_ar", "");
+                    String en = item.optString("text_en", "");
+                    String t = isAr ? (!ar.isEmpty() ? ar : en) : (!en.isEmpty() ? en : ar);
+                    if (!t.isEmpty()) return t;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return isAr
+            ? "سُبْحَانَ اللَّهِ وَبِحَمْدِهِ، سُبْحَانَ اللَّهِ الْعَظِيمِ"
+            : "SubhanAllahi wa bihamdihi, SubhanAllahil-Adheem";
+    }
 
     public static void saveSchedulePreferences(Context context, Boolean mainEnabled, JSONObject mutedPrayers) {
         if (context == null) return;
@@ -47,7 +256,7 @@ public class PrayerAlarmReceiver extends BroadcastReceiver {
 
     public static String getSavedAdhanId(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        return prefs.getString(KEY_ADHAN_ID, "adhan_nafees");
+        return prefs.getString(KEY_ADHAN_ID, "adhan_islam_sobhi");
     }
 
     public static void setSavedAdhanId(Context context, String adhanId) {
@@ -79,10 +288,180 @@ public class PrayerAlarmReceiver extends BroadcastReceiver {
         if (Intent.ACTION_BOOT_COMPLETED.equals(action)
                 || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
             rescheduleFromCurrentLocation(context);
+            FloatingDhikrService.stop(context);
+            SharedPreferences fp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            int fdInterval = fp.getInt(KEY_FLOATING_DHIKR_INTERVAL_MIN, DEFAULT_DHIKR_INTERVAL_MIN);
+            if (fdInterval > 0) {
+                scheduleNextFloatingDhikr(context, fdInterval);
+                if (fdInterval > 2) {
+                    ensureDhikrCloudCheckScheduled(context);
+                }
+            }
             // Reset Open Tasbeeh active flag cleanly after reboot or app update so state never desyncs
             TasbeehStore.setActive(context, false);
             TasbeehService.restoreOrphanedVolumeIfNeeded(context);
             TasbeehWidgetProvider.updateAllWidgets(context);
+            return;
+        }
+
+        if (ACTION_DHIKR_CLOUD_CHECK.equals(action)) {
+            final Context appCtx = context.getApplicationContext();
+            final SharedPreferences fp = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            final int fdInterval = fp.getInt(KEY_FLOATING_DHIKR_INTERVAL_MIN, DEFAULT_DHIKR_INTERVAL_MIN);
+            if (fdInterval <= 2) {
+                cancelDhikrCloudCheck(appCtx);
+                return;
+            }
+            final boolean unlocked = PrayerPreReminderOverlay.isScreenUnlocked(appCtx);
+            scheduleNextDhikrCloudCheck(appCtx, unlocked ? 120_000L : 600_000L);
+            final android.os.PowerManager.WakeLock wl = acquireShortWakeLock(appCtx, "deen:DhikrCloudCheckWakeLock");
+            final PendingResult pendingResult = goAsync();
+            new Thread(() -> {
+                java.net.HttpURLConnection conn = null;
+                try {
+                    java.net.URL url = new java.net.URL(SUPABASE_DHIKR_LATEST_URL);
+                    conn = (java.net.HttpURLConnection) url.openConnection();
+                    conn.setRequestMethod("GET");
+                    conn.setUseCaches(false);
+                    conn.setConnectTimeout(2500);
+                    conn.setReadTimeout(2500);
+                    conn.setRequestProperty("Cache-Control", "no-cache");
+                    conn.setRequestProperty("apikey", SUPABASE_PUBLISHABLE_KEY);
+                    conn.setRequestProperty("Authorization", "Bearer " + SUPABASE_PUBLISHABLE_KEY);
+                    conn.setRequestProperty("Accept", "application/json");
+                    int code = conn.getResponseCode();
+                    if (code >= 200 && code < 300) {
+                        try (java.io.BufferedReader br = new java.io.BufferedReader(
+                                new java.io.InputStreamReader(conn.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+                            StringBuilder sb = new StringBuilder();
+                            char[] buf = new char[1024];
+                            int n;
+                            while ((n = br.read(buf)) != -1 && sb.length() < 16384) {
+                                sb.append(buf, 0, n);
+                            }
+                            String body = sb.toString().trim();
+                            if (body.startsWith("[")) {
+                                JSONArray arr = new JSONArray(body);
+                                if (arr.length() > 0) {
+                                    JSONObject top = arr.optJSONObject(0);
+                                    if (top != null) {
+                                        String textAr = top.optString("text_ar", "");
+                                        String textEn = top.optString("text_en", "");
+                                        String stamp = top.optString("id", "") + ":" + top.optString("updated_at", "") + ":" + textAr;
+                                        String prev = fp.getString(KEY_LAST_SEEN_CLOUD_DHIKR, "");
+                                        if (prev.isEmpty()) {
+                                            if (!stamp.isEmpty()) {
+                                                fp.edit().putString(KEY_LAST_SEEN_CLOUD_DHIKR, stamp).apply();
+                                            }
+                                        } else if (!stamp.isEmpty() && !prev.equals(stamp)) {
+                                            boolean isAr = "ar".equals(TasbeehStore.getWidgetLang(appCtx));
+                                            String display = isAr
+                                                ? (!textAr.isEmpty() ? textAr : textEn)
+                                                : (!textEn.isEmpty() ? textEn : textAr);
+                                            if (!display.isEmpty()) {
+                                                long durationMs = getFloatingDhikrDurationMs(appCtx);
+                                                boolean shown = PrayerPreReminderOverlay.showFloatingDhikr(
+                                                    appCtx, display, durationMs, () -> showDhikrNotification(appCtx, display)
+                                                );
+                                                if (!shown) {
+                                                    showDhikrNotification(appCtx, display);
+                                                }
+                                                fp.edit().putString(KEY_LAST_SEEN_CLOUD_DHIKR, stamp).apply();
+                                                android.util.Log.w(TAG_DHIKR, "cloud_check_shown overlay=" + shown);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    if (conn != null) {
+                        try { conn.disconnect(); } catch (Exception ignored) {}
+                    }
+                    releaseWakeLockQuietly(wl);
+                    if (pendingResult != null) {
+                        try { pendingResult.finish(); } catch (Exception ignored) {}
+                    }
+                }
+            }, "deen-dhikr-cloud-check").start();
+            return;
+        }
+
+        if (ACTION_FLOATING_DHIKR.equals(action)) {
+            final Context appCtx = context.getApplicationContext();
+            final SharedPreferences fp = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            final int fdInterval = fp.getInt(KEY_FLOATING_DHIKR_INTERVAL_MIN, DEFAULT_DHIKR_INTERVAL_MIN);
+            if (fdInterval <= 0) {
+                scheduleNextFloatingDhikr(appCtx, 0);
+                return;
+            }
+            // Synchronously schedule the next alarm BEFORE any network I/O so the chain can never break
+            scheduleNextFloatingDhikr(appCtx, fdInterval);
+            final boolean unlocked = PrayerPreReminderOverlay.isScreenUnlocked(appCtx);
+            final boolean canOverlay = PrayerPreReminderOverlay.canShow(appCtx);
+            android.util.Log.w(TAG_DHIKR, "alarm_fired intervalMin=" + fdInterval + " unlocked=" + unlocked + " canOverlay=" + canOverlay);
+
+            final android.os.PowerManager.WakeLock wl = acquireShortWakeLock(appCtx, "deen:DhikrAlarmWakeLock");
+            final PendingResult pendingResult = goAsync();
+            new Thread(() -> {
+                try {
+                    JSONObject latestCloud = refreshFloatingDhikrFromCloudSync(appCtx);
+                    int latestInterval = fp.getInt(KEY_FLOATING_DHIKR_INTERVAL_MIN, DEFAULT_DHIKR_INTERVAL_MIN);
+                    if (latestInterval != fdInterval) {
+                        scheduleNextFloatingDhikr(appCtx, latestInterval);
+                    }
+                    if (latestInterval <= 0) {
+                        return;
+                    }
+                    String latestStamp = "";
+                    String latestText = "";
+                    if (latestCloud != null) {
+                        String textAr = latestCloud.optString("text_ar", "");
+                        String textEn = latestCloud.optString("text_en", "");
+                        latestStamp = latestCloud.optString("id", "") + ":" + latestCloud.optString("updated_at", "") + ":" + textAr;
+                        boolean isAr = "ar".equals(TasbeehStore.getWidgetLang(appCtx));
+                        latestText = isAr
+                            ? (!textAr.isEmpty() ? textAr : textEn)
+                            : (!textEn.isEmpty() ? textEn : textAr);
+                    }
+                    String prevStamp = fp.getString(KEY_LAST_SEEN_CLOUD_DHIKR, "");
+                    boolean isNewBroadcast = !latestStamp.isEmpty() && !prevStamp.isEmpty() && !prevStamp.equals(latestStamp);
+
+                    if (!unlocked) {
+                        if (isNewBroadcast && !latestText.isEmpty()) {
+                            showDhikrNotification(appCtx, latestText);
+                            fp.edit().putString(KEY_LAST_SEEN_CLOUD_DHIKR, latestStamp).apply();
+                            android.util.Log.w(TAG_DHIKR, "alarm_shown_locked_notif=true");
+                        } else if (prevStamp.isEmpty() && !latestStamp.isEmpty()) {
+                            fp.edit().putString(KEY_LAST_SEEN_CLOUD_DHIKR, latestStamp).apply();
+                        }
+                    } else {
+                        final String display = (isNewBroadcast && !latestText.isEmpty())
+                            ? latestText
+                            : pickNextFloatingDhikrText(appCtx);
+                        long durationMs = getFloatingDhikrDurationMs(appCtx);
+                        boolean shownOverlay = PrayerPreReminderOverlay.showFloatingDhikr(
+                            appCtx, display, durationMs, () -> showDhikrNotification(appCtx, display)
+                        );
+                        if (!shownOverlay) {
+                            showDhikrNotification(appCtx, display);
+                        }
+                        if (!latestStamp.isEmpty()) {
+                            fp.edit().putString(KEY_LAST_SEEN_CLOUD_DHIKR, latestStamp).apply();
+                        }
+                        android.util.Log.w(TAG_DHIKR, "alarm_shown overlay=" + shownOverlay + " isNew=" + isNewBroadcast + " durMs=" + durationMs);
+                    }
+                } catch (Throwable t) {
+                    android.util.Log.w(TAG_DHIKR, "alarm_error", t);
+                } finally {
+                    releaseWakeLockQuietly(wl);
+                    if (pendingResult != null) {
+                        try { pendingResult.finish(); } catch (Exception ignored) {}
+                    }
+                }
+            }, "deen-dhikr-alarm").start();
             return;
         }
 
@@ -666,6 +1045,143 @@ public class PrayerAlarmReceiver extends BroadcastReceiver {
             }
         }
         prefs.edit().remove(KEY_ALARMS_JSON).apply();
+    }
+
+    private static android.os.PowerManager.WakeLock acquireShortWakeLock(Context context, String tag) {
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) context.getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                android.os.PowerManager.WakeLock wl = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, tag);
+                wl.setReferenceCounted(false);
+                wl.acquire(10_000L);
+                return wl;
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    private static void releaseWakeLockQuietly(android.os.PowerManager.WakeLock wl) {
+        if (wl != null && wl.isHeld()) {
+            try { wl.release(); } catch (Exception ignored) {}
+        }
+    }
+
+    private static void showDhikrNotification(Context context, String text) {
+        if (context == null || text == null || text.trim().isEmpty()) return;
+        NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm.getNotificationChannel(DHIKR_CHANNEL_ID) == null) {
+            NotificationChannel channel = new NotificationChannel(
+                DHIKR_CHANNEL_ID,
+                "أذكار وتنبيهات دين",
+                NotificationManager.IMPORTANCE_HIGH
+            );
+            channel.setDescription("أذكار ورسائل دين الدورية والفورية");
+            channel.setSound(null, null);
+            channel.enableVibration(true);
+            nm.createNotificationChannel(channel);
+        }
+
+        boolean isAr = "ar".equals(TasbeehStore.getWidgetLang(context));
+        String title = isAr ? "دين — ذكر الله" : "Deen — Remembrance";
+        Intent launchIntent = new Intent(context, MainActivity.class);
+        launchIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT
+            | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+        PendingIntent contentIntent = PendingIntent.getActivity(context, DHIKR_FALLBACK_NOTIF_ID, launchIntent, piFlags);
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, DHIKR_CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(text))
+            .setColor(0xFFC9A84C)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setSilent(true)
+            .setSound(null)
+            .setAutoCancel(true)
+            .setContentIntent(contentIntent);
+
+        try {
+            nm.notify(DHIKR_FALLBACK_NOTIF_ID, builder.build());
+        } catch (SecurityException ignored) {
+        }
+    }
+
+    public static JSONObject refreshFloatingDhikrFromCloudSync(Context context) {
+        java.net.HttpURLConnection conn = null;
+        JSONObject newest = null;
+        try {
+            java.net.URL url = new java.net.URL(SUPABASE_DHIKR_URL);
+            conn = (java.net.HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("GET");
+            conn.setUseCaches(false);
+            conn.setConnectTimeout(2500);
+            conn.setReadTimeout(2500);
+            conn.setRequestProperty("Cache-Control", "no-cache");
+            conn.setRequestProperty("apikey", SUPABASE_PUBLISHABLE_KEY);
+            conn.setRequestProperty("Authorization", "Bearer " + SUPABASE_PUBLISHABLE_KEY);
+            conn.setRequestProperty("Accept", "application/json");
+            int code = conn.getResponseCode();
+            if (code >= 200 && code < 300) {
+                try (java.io.BufferedReader br = new java.io.BufferedReader(
+                        new java.io.InputStreamReader(conn.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+                    StringBuilder sb = new StringBuilder();
+                    char[] buf = new char[2048];
+                    int n;
+                    while ((n = br.read(buf)) != -1 && sb.length() < 65536) {
+                        sb.append(buf, 0, n);
+                    }
+                    String body = sb.toString().trim();
+                    if (body.startsWith("[")) {
+                        JSONArray arr = new JSONArray(body);
+                        if (arr.length() > 0) {
+                            SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+                            SharedPreferences.Editor ed = prefs.edit();
+                            JSONArray cleanItems = new JSONArray();
+                            String maxUpdatedAt = "";
+                            for (int i = 0; i < arr.length(); i++) {
+                                JSONObject row = arr.optJSONObject(i);
+                                if (row == null) continue;
+                                if (CONFIG_MARKER.equals(row.optString("text_ar", ""))) {
+                                    try {
+                                        JSONObject cfg = new JSONObject(row.optString("text_en", "{}"));
+                                        if (cfg.has("interval_min")) {
+                                            int cfgInt = Math.max(0, Math.min(1440, cfg.optInt("interval_min", DEFAULT_DHIKR_INTERVAL_MIN)));
+                                            ed.putInt(KEY_FLOATING_DHIKR_INTERVAL_MIN, cfgInt);
+                                        }
+                                        if (cfg.has("duration_sec")) {
+                                            int cfgDur = Math.max(2, Math.min(30, cfg.optInt("duration_sec", DEFAULT_DHIKR_DURATION_SEC)));
+                                            ed.putInt(KEY_FLOATING_DHIKR_DURATION_SEC, cfgDur);
+                                        }
+                                    } catch (Exception ignored) {
+                                    }
+                                    continue;
+                                }
+                                cleanItems.put(row);
+                                String u = row.optString("updated_at", "");
+                                if (newest == null || u.compareTo(maxUpdatedAt) > 0) {
+                                    newest = row;
+                                    maxUpdatedAt = u;
+                                }
+                            }
+                            if (cleanItems.length() > 0) {
+                                ed.putString(KEY_FLOATING_DHIKR_LIST_JSON, cleanItems.toString());
+                            }
+                            ed.apply();
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (conn != null) {
+                try { conn.disconnect(); } catch (Exception ignored) {}
+            }
+        }
+        return newest;
     }
 
     private static void cancelAlarmById(Context context, AlarmManager am, int id, int piFlags) {

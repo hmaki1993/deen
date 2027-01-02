@@ -1224,36 +1224,39 @@ function buildJuzQuartersHtml(quarters) {
   return parts.join('');
 }
 
+function setSlotHtmlIfChanged(el, html) {
+  if (!el || el._lastHtml === html) return;
+  el._lastHtml = html;
+  el.innerHTML = html;
+}
+
 export function activate() {
   if (!isMounted) return;
-  const isAr = getLang() === 'ar';
-  const kahfSlot = document.getElementById('quran-kahf-slot');
-  if (kahfSlot) kahfSlot.innerHTML = buildFridayKahfMarkup(isAr);
-  const slot = document.getElementById('quran-continue-slot');
-  if (slot) {
-    slot.innerHTML = buildLastReadBannerMarkup(isAr);
-  }
-  const khatmahSlot = document.getElementById('quran-khatmah-slot');
-  if (khatmahSlot) {
-    khatmahSlot.innerHTML = buildKhatmahMarkup(isAr);
-  }
-  const searchToggleBtn = document.getElementById('quran-search-toggle');
-  if (searchToggleBtn) {
-    searchToggleBtn.classList.toggle('has-history', getQuranSearchHistory().length > 0);
-  }
-  const bookmarksCount = getBookmarks().length;
-  const tabBtn = document.getElementById('quran-tab-bookmarks');
-  if (tabBtn) {
-    tabBtn.textContent =
-      bookmarksCount > 0
-        ? `${t('quran_bookmarks_short')} (${formatNum(bookmarksCount)})`
-        : t('quran_bookmarks_short');
-  }
-  if (activeTab === 'bookmarks') {
-    const q = document.getElementById('surah-search')?.value || '';
-    renderBookmarksList(q);
-  }
-  warmLikelyQuranPages();
+  requestAnimationFrame(() => {
+    if (!isMounted) return;
+    const isAr = getLang() === 'ar';
+    setSlotHtmlIfChanged(document.getElementById('quran-kahf-slot'), buildFridayKahfMarkup(isAr));
+    setSlotHtmlIfChanged(document.getElementById('quran-continue-slot'), buildLastReadBannerMarkup(isAr));
+    setSlotHtmlIfChanged(document.getElementById('quran-khatmah-slot'), buildKhatmahMarkup(isAr));
+    const searchToggleBtn = document.getElementById('quran-search-toggle');
+    if (searchToggleBtn) {
+      searchToggleBtn.classList.toggle('has-history', getQuranSearchHistory().length > 0);
+    }
+    const bookmarksCount = getBookmarks().length;
+    const tabBtn = document.getElementById('quran-tab-bookmarks');
+    if (tabBtn) {
+      const nextLabel =
+        bookmarksCount > 0
+          ? `${t('quran_bookmarks_short')} (${formatNum(bookmarksCount)})`
+          : t('quran_bookmarks_short');
+      if (tabBtn.textContent !== nextLabel) tabBtn.textContent = nextLabel;
+    }
+    if (activeTab === 'bookmarks') {
+      const q = document.getElementById('surah-search')?.value || '';
+      renderBookmarksList(q);
+    }
+    warmLikelyQuranPages();
+  });
 }
 
 export function deactivate() {

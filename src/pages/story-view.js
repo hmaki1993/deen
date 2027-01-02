@@ -235,25 +235,36 @@ export async function render(container, storyId) {
               dlCls += isConfirm ? ' is-saved is-confirm-del' : ' is-saved';
             }
 
+            const pctVal = prog ? Math.max(0, Math.min(100, Number(prog.progress) || 0)) : 0;
             return `
               <div class="story-audio-row${on ? ' is-playing' : ''}" data-ep-id="${ep.id}" data-ep-idx="${eIdx}">
-                <button type="button" class="story-audio-row__main" data-play-ep-idx="${eIdx}">
-                  <span class="story-row__idx">${isAr ? formatNum(eIdx + 1) : String(eIdx + 1).padStart(2, '0')}</span>
-                  <div class="story-row__body">
-                    <div class="story-row__title-line">
-                      <span class="story-row__name">${escapeHtml(ep.title)}</span>
+                <div class="story-audio-row__top">
+                  <button type="button" class="story-audio-row__main" data-play-ep-idx="${eIdx}">
+                    <span class="story-row__idx">${isAr ? formatNum(eIdx + 1) : String(eIdx + 1).padStart(2, '0')}</span>
+                    <div class="story-row__body">
+                      <div class="story-row__title-line">
+                        <span class="story-row__name">${escapeHtml(ep.title)}</span>
+                      </div>
+                      <span class="story-row__sub">${escapeHtml(sh)}${saved ? (isAr ? ' • بدون إنترنت' : ' • Offline') : ''}</span>
                     </div>
-                    <span class="story-row__sub">${escapeHtml(sh)}${saved ? (isAr ? ' • بدون إنترنت' : ' • Offline') : ''}</span>
+                  </button>
+                  <div class="story-audio-row__actions">
+                    <button type="button" class="${dlCls}" data-dl-ep="${ep.id}" aria-label="${isAr ? 'تحميل الحلقة' : 'Download episode'}">
+                      ${dlContent}
+                    </button>
+                    <button type="button" class="story-audio-row__btn" data-play-ep-idx="${eIdx}" aria-label="${on && st.isPlaying ? (isAr ? 'إيقاف' : 'Pause') : (isAr ? 'تشغيل' : 'Play')}">
+                      ${on && st.isPlaying ? PAUSE_SVG : PLAY_SVG}
+                    </button>
                   </div>
-                </button>
-                <div class="story-audio-row__actions">
-                  <button type="button" class="${dlCls}" data-dl-ep="${ep.id}" aria-label="${isAr ? 'تحميل الحلقة' : 'Download episode'}">
-                    ${dlContent}
-                  </button>
-                  <button type="button" class="story-audio-row__btn" data-play-ep-idx="${eIdx}" aria-label="${on && st.isPlaying ? (isAr ? 'إيقاف' : 'Pause') : (isAr ? 'تشغيل' : 'Play')}">
-                    ${on && st.isPlaying ? PAUSE_SVG : PLAY_SVG}
-                  </button>
                 </div>
+                ${
+                  prog
+                    ? `<div class="inline-dl-progress story-audio-row__prog">
+                        <div class="inline-dl-progress__bar"><div class="inline-dl-progress__fill" style="width:${pctVal}%"></div></div>
+                        <span class="inline-dl-progress__pct" dir="ltr">${pctVal}%</span>
+                      </div>`
+                    : ''
+                }
               </div>
             `;
           })

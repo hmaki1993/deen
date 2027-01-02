@@ -602,7 +602,6 @@ public class TasbeehService extends Service {
             deactivateMediaSessionCapture();
             return;
         }
-        if (screenInteractiveState && MainActivity.isForegroundCaptureReady()) return;
         if (!mediaCaptureActive || mediaSession == null) {
             activateMediaSessionCapture();
             return;
@@ -638,22 +637,15 @@ public class TasbeehService extends Service {
             deactivateMediaSessionCapture();
             return;
         }
-        boolean directKeyInterceptReady = screenInteractiveState
-            && MainActivity.isForegroundCaptureReady();
 
-        // When Screen is ON and MainActivity is active, hardware keys are
-        // intercepted directly at Window level (0ms latency, 0% system volume bar!).
-        // When Screen is OFF (or outside app), activate VolumeProvider + sub-audible AudioTrack.
-        if (!directKeyInterceptReady) {
-            if (!mediaCaptureActive) {
-                activateMediaSessionCapture();
-            } else if (!screenInteractiveState) {
-                promoteMediaSessionToTop();
-            } else {
-                ensureSilentDeepBufferKeepAlivePlaying();
-            }
+        // Keep Remote VolumeProvider + 0-gain AudioTrack active in BOTH foreground & background
+        // (OEM ROMs like Infinix XOS 16 route hardware volume keys directly through AudioService/MediaSessionStack).
+        if (!mediaCaptureActive) {
+            activateMediaSessionCapture();
+        } else if (!screenInteractiveState) {
+            promoteMediaSessionToTop();
         } else {
-            deactivateMediaSessionCapture();
+            ensureSilentDeepBufferKeepAlivePlaying();
         }
     }
 

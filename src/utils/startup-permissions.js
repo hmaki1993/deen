@@ -13,6 +13,8 @@ import {
   requestOverlayPermission,
   requestIgnoreBatteryOptimization,
   openLocationSettings,
+  openAppSettings,
+  openNotificationSettings,
 } from '../api/prayer.js';
 
 const ONBOARDING_PERMS_KEY = 'deen_onboarding_perms_v1';
@@ -105,10 +107,12 @@ export async function maybeRunFirstLaunchPermissionsFlow(onFinished) {
       </div>
 
       <button type="button" id="perms-sheet-cta" class="perms-sheet__cta"></button>
-      <button type="button" id="perms-sheet-skip" class="perms-sheet__skip">${isAr ? 'المتابعة للتطبيق' : 'Continue to App'}</button>
     </div>
   `;
   document.body.appendChild(backdrop);
+
+  const reviewedRows = new Set();
+  let pendingLocationPermAfterGps = false;
 
   const setBadge = (key, granted) => {
     const el = backdrop.querySelector(`[data-perm-badge="${key}"]`);
@@ -119,14 +123,19 @@ export async function maybeRunFirstLaunchPermissionsFlow(onFinished) {
 
   const syncUI = () => {
     const locReady = isLocationReady(status);
+    if (status.notifications) reviewedRows.add('notifications');
+    if (locReady) reviewedRows.add('location');
+    if (status.canDrawOverlays) reviewedRows.add('overlay');
+    if (status.batteryIgnored) reviewedRows.add('battery');
+
     setBadge('notifications', status.notifications);
     const locBadge = backdrop.querySelector('[data-perm-badge="location"]');
     if (locBadge) {
       locBadge.classList.toggle('is-granted', locReady);
-      if (!status.location) {
-        locBadge.textContent = isAr ? 'تفعيل الإذن' : 'Allow';
-      } else if (status.locationEnabled === false) {
+      if (status.locationEnabled === false) {
         locBadge.textContent = isAr ? 'تشغيل الـ GPS' : 'Turn On GPS';
+      } else if (!status.location) {
+        locBadge.textContent = isAr ? 'تفعيل الإذن' : 'Allow';
       } else {
         locBadge.textContent = isAr ? '✓ مفعّل' : '✓ Enabled';
       }
@@ -135,17 +144,27 @@ export async function maybeRunFirstLaunchPermissionsFlow(onFinished) {
     setBadge('battery', status.batteryIgnored);
 
     const coreDone = status.notifications && locReady && status.batteryIgnored;
+    const allReviewed = reviewedRows.size >= 4 || (coreDone && reviewedRows.has('overlay'));
     const cta = document.getElementById('perms-sheet-cta');
     if (cta) {
-      cta.textContent = coreDone
+      cta.textContent = (coreDone && allReviewed)
         ? (isAr ? 'تم التفعيل • ابدأ الاستخدام' : 'All Set • Start Using Deen')
-        : (isAr ? 'تفعيل الأذونات الآن' : 'Enable Permissions Now');
+        : (isAr ? 'تفعيل الأذونات المطلوبة' : 'Complete Setup Step by Step');
     }
   };
 
   const refreshStatus = async () => {
     status = await checkAlarmReliability();
     syncUI();
+    if (pendingLocationPermAfterGps && status.locationEnabled !== false && !status.location && !permBusy) {
+      pendingLocationPermAfterGps = false;
+      Geolocation.requestPermissions()
+        .catch(() => {})
+        .finally(async () => {
+          status = await checkAlarmReliability();
+          syncUI();
+        });
+    }
   };
 
   const closeAndFinish = () => {
@@ -173,14 +192,30 @@ export async function maybeRunFirstLaunchPermissionsFlow(onFinished) {
 
   const requestLocation = async () => {
     try {
-      if (!status.location) {
-        await Geolocation.requestPermissions();
-        await refreshStatus();
-      }
-      if (status.location && status.locationEnabled === false) {
+      await refreshStatus();
+      // 1. If device Location / GPS toggle is OFF, ALWAYS open Android Location Settings first!
+      if (status.locationEnabled === false) {
+        if (!status.location) pendingLocationPermAfterGps = true;
         await openLocationSettings();
+        return;
       }
-    } catch {}
+      // 2. Device Location is ON — request native runtime permission dialog
+      if (!status.location) {
+        const startedAt = performance.now();
+        await Geolocation.requestPermissions().catch(() => {});
+        const elapsed = performance.now() - startedAt;
+        await refreshStatus();
+        // If GPS was turned off or permission is permanently blocked (dialog auto-dismissed < 220ms)
+        if (status.locationEnabled === false) {
+          pendingLocationPermAfterGps = true;
+          await openLocationSettings();
+        } else if (!status.location && elapsed < 220) {
+          await openAppSettings();
+        }
+      }
+    } catch {
+      await openLocationSettings();
+    }
   };
 
   let permBusy = false;
@@ -199,23 +234,31 @@ export async function maybeRunFirstLaunchPermissionsFlow(onFinished) {
 
   backdrop.querySelector('[data-perm="notifications"]')?.addEventListener('click', () =>
     runGuardedPerm(async () => {
+      reviewedRows.add('notifications');
       await requestNotificationsPermission();
       await refreshStatus();
+      if (!status.notifications) {
+        await openNotificationSettings();
+      }
     })
   );
   backdrop.querySelector('[data-perm="location"]')?.addEventListener('click', () =>
     runGuardedPerm(async () => {
+      reviewedRows.add('location');
       await requestLocation();
       await refreshStatus();
     })
   );
   backdrop.querySelector('[data-perm="overlay"]')?.addEventListener('click', () =>
     runGuardedPerm(async () => {
+      reviewedRows.add('overlay');
       await requestOverlayPermission();
+      await refreshStatus();
     })
   );
   backdrop.querySelector('[data-perm="battery"]')?.addEventListener('click', () =>
     runGuardedPerm(async () => {
+      reviewedRows.add('battery');
       await requestIgnoreBatteryOptimization();
       await refreshStatus();
       setTimeout(refreshStatus, 400);
@@ -225,17 +268,30 @@ export async function maybeRunFirstLaunchPermissionsFlow(onFinished) {
   document.getElementById('perms-sheet-cta')?.addEventListener('click', () =>
     runGuardedPerm(async () => {
       if (!status.notifications) {
+        reviewedRows.add('notifications');
         await requestNotificationsPermission();
         await refreshStatus();
-      }
-      if (!isLocationReady(status)) {
-        await requestLocation();
-        await refreshStatus();
-        if (status.location && status.locationEnabled === false) {
+        if (!status.notifications) {
+          await openNotificationSettings();
           return;
         }
       }
+      if (!isLocationReady(status)) {
+        reviewedRows.add('location');
+        await requestLocation();
+        await refreshStatus();
+        if (!isLocationReady(status)) {
+          return;
+        }
+      }
+      if (!status.canDrawOverlays && !reviewedRows.has('overlay')) {
+        reviewedRows.add('overlay');
+        await requestOverlayPermission();
+        await refreshStatus();
+        return;
+      }
       if (!status.batteryIgnored) {
+        reviewedRows.add('battery');
         await requestIgnoreBatteryOptimization();
         await refreshStatus();
         setTimeout(refreshStatus, 400);
@@ -246,6 +302,4 @@ export async function maybeRunFirstLaunchPermissionsFlow(onFinished) {
       }
     })
   );
-
-  document.getElementById('perms-sheet-skip')?.addEventListener('click', closeAndFinish);
 }

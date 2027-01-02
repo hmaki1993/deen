@@ -238,11 +238,21 @@ export function setPrayerNotificationsEnabled(enabled) {
 }
 
 export function getAdhanVoice() {
-  return load('adhan-voice', 'adhan_nafees') || 'adhan_nafees';
+  try {
+    if (!localStorage.getItem('deen_adhan_default_v2')) {
+      localStorage.setItem('deen_adhan_default_v2', '1');
+      save('adhan-voice', 'adhan_islam_sobhi');
+      return 'adhan_islam_sobhi';
+    }
+  } catch {}
+  return load('adhan-voice', 'adhan_islam_sobhi') || 'adhan_islam_sobhi';
 }
 
 export function setAdhanVoice(adhanId) {
-  save('adhan-voice', adhanId || 'adhan_nafees');
+  try {
+    localStorage.setItem('deen_adhan_default_v2', '1');
+  } catch {}
+  save('adhan-voice', adhanId || 'adhan_islam_sobhi');
 }
 
 // ─── Azkar Daily Progress Persistence ─────────────────────────

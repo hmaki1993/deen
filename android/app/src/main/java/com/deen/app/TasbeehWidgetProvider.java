@@ -851,11 +851,11 @@ public class TasbeehWidgetProvider extends AppWidgetProvider {
                 ? PrayerTimesHelper.getPrayerNameAr(i, snap.isTodayFriday)
                 : PrayerTimesHelper.getPrayerNameEn(i, snap.isTodayFriday);
             String pTime = isAr
-                ? snap.times12[i].replace(" AM", " ص").replace(" PM", " م")
-                : snap.times12[i];
+                ? snap.times12[i].replace(" AM", "\u202Fص").replace(" PM", "\u202Fم")
+                : snap.times12[i].replace(" AM", "\u202FAM").replace(" PM", "\u202FPM");
             views.setTextViewText(
                 cellId,
-                buildPrayerCellLabel(pName, pTime, isNext, trackable, isDone, palette)
+                buildPrayerCellLabel(pName, pTime, isNext, trackable, isDone, isAr, palette)
             );
 
             if (trackable) {
@@ -882,6 +882,7 @@ public class TasbeehWidgetProvider extends AppWidgetProvider {
         boolean isNext,
         boolean trackable,
         boolean isDone,
+        boolean isAr,
         TasbeehWidgetClockRenderer.ThemePalette palette
     ) {
         String indicator = !trackable ? " " : (isDone ? "✓" : "○");
@@ -899,15 +900,19 @@ public class TasbeehWidgetProvider extends AppWidgetProvider {
             ? palette.accent
             : (palette.isLight ? Color.argb(120, 90, 75, 55) : Color.argb(115, 226, 201, 146));
 
-        ss.setSpan(new RelativeSizeSpan(0.90f), 0, split1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        float nameSize = isAr ? 0.96f : (name.length() >= 7 ? 0.80f : 0.86f);
+        float timeSize = isAr ? 1.02f : 0.94f;
+        float indSize = isDone ? 1.04f : 0.92f;
+
+        ss.setSpan(new RelativeSizeSpan(nameSize), 0, split1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         ss.setSpan(new StyleSpan(Typeface.BOLD), 0, split1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         ss.setSpan(new ForegroundColorSpan(topColor), 0, split1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
 
-        ss.setSpan(new RelativeSizeSpan(1.00f), split1 + 1, split2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        ss.setSpan(new RelativeSizeSpan(timeSize), split1 + 1, split2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         ss.setSpan(new StyleSpan(Typeface.BOLD), split1 + 1, split2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         ss.setSpan(new ForegroundColorSpan(timeColor), split1 + 1, split2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
 
-        ss.setSpan(new RelativeSizeSpan(isDone ? 1.02f : 0.88f), split2 + 1, combined.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        ss.setSpan(new RelativeSizeSpan(indSize), split2 + 1, combined.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         ss.setSpan(new StyleSpan(Typeface.BOLD), split2 + 1, combined.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         ss.setSpan(new ForegroundColorSpan(indColor), split2 + 1, combined.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return ss;

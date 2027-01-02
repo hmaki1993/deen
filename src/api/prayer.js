@@ -112,18 +112,80 @@ function approxDistanceKm(lat1, lng1, lat2, lng2) {
   return Math.sqrt(dLat * dLat + dLng * dLng);
 }
 
+const ADHAN_CDN_BASE = 'https://raw.githubusercontent.com/hmaki1993/deen/master/cloud-data/adhan/';
+
 export const ADHAN_VOICES = [
-  { id: 'adhan_islam_sobhi', nameAr: 'الشيخ إسلام صبحي', nameEn: 'Sheikh Islam Sobhi', tagAr: 'جديد', tagEn: 'New' },
-  { id: 'adhan_dosari', nameAr: 'الشيخ ياسر الدوسري', nameEn: 'Sheikh Yasser Al-Dosari', tagAr: 'جديد', tagEn: 'New' },
-  { id: 'adhan_nafees', nameAr: 'الشيخ أحمد النفيس', nameEn: 'Sheikh Ahmad Al-Nafees', tagAr: 'جديد', tagEn: 'New' },
-  { id: 'adhan_zahrani', nameAr: 'الشيخ منصور الزهراني', nameEn: 'Sheikh Mansour Al-Zahrani', tagAr: 'جديد', tagEn: 'New' },
-  { id: 'adhan_alafasy', nameAr: 'الشيخ مشاري العفاسي (دبي)', nameEn: 'Mishary Alafasy (Dubai)', tagAr: '', tagEn: '' },
-  { id: 'adhan_alafasy_classic', nameAr: 'الشيخ مشاري العفاسي (الكويت)', nameEn: 'Mishary Alafasy (Classic)', tagAr: '', tagEn: '' },
-  { id: 'adhan_makkah', nameAr: 'أذان المسجد الحرام (مكة)', nameEn: 'Masjid Al-Haram (Makkah)', tagAr: '', tagEn: '' },
-  { id: 'adhan_madinah', nameAr: 'أذان المسجد النبوي (المدينة)', nameEn: 'Masjid An-Nabawi (Madinah)', tagAr: '', tagEn: '' },
-  { id: 'adhan_turkey', nameAr: 'الحافظ مصطفى أوزجان (تركيا)', nameEn: 'Hafiz Mustafa Özcan (Turkey)', tagAr: '', tagEn: '' },
-  { id: 'default', nameAr: 'نغمة إشعار عادية (بدون أذان)', nameEn: 'Standard Tone (No Adhan)', tagAr: '', tagEn: '' },
+  { id: 'adhan_islam_sobhi', nameAr: 'الشيخ إسلام صبحي', nameEn: 'Sheikh Islam Sobhi', tagAr: 'افتراضي • أوفلاين', tagEn: 'Default • Offline', bundled: true },
+  { id: 'adhan_dosari', nameAr: 'الشيخ ياسر الدوسري', nameEn: 'Sheikh Yasser Al-Dosari', tagAr: '', tagEn: '', url: `${ADHAN_CDN_BASE}adhan_dosari.mp3` },
+  { id: 'adhan_nafees', nameAr: 'الشيخ أحمد النفيس', nameEn: 'Sheikh Ahmad Al-Nafees', tagAr: '', tagEn: '', url: `${ADHAN_CDN_BASE}adhan_nafees.mp3` },
+  { id: 'adhan_zahrani', nameAr: 'الشيخ منصور الزهراني', nameEn: 'Sheikh Mansour Al-Zahrani', tagAr: '', tagEn: '', url: `${ADHAN_CDN_BASE}adhan_zahrani.mp3` },
+  { id: 'adhan_alafasy', nameAr: 'الشيخ مشاري العفاسي (دبي)', nameEn: 'Mishary Alafasy (Dubai)', tagAr: '', tagEn: '', url: `${ADHAN_CDN_BASE}adhan_alafasy.mp3` },
+  { id: 'adhan_alafasy_classic', nameAr: 'الشيخ مشاري العفاسي (الكويت)', nameEn: 'Mishary Alafasy (Classic)', tagAr: '', tagEn: '', url: `${ADHAN_CDN_BASE}adhan_alafasy_classic.mp3` },
+  { id: 'adhan_makkah', nameAr: 'أذان المسجد الحرام (مكة)', nameEn: 'Masjid Al-Haram (Makkah)', tagAr: '', tagEn: '', url: `${ADHAN_CDN_BASE}adhan_makkah.mp3` },
+  { id: 'adhan_madinah', nameAr: 'أذان المسجد النبوي (المدينة)', nameEn: 'Masjid An-Nabawi (Madinah)', tagAr: '', tagEn: '', url: `${ADHAN_CDN_BASE}adhan_madinah.mp3` },
+  { id: 'adhan_turkey', nameAr: 'الحافظ مصطفى أوزجان (تركيا)', nameEn: 'Hafiz Mustafa Özcan (Turkey)', tagAr: '', tagEn: '', url: `${ADHAN_CDN_BASE}adhan_turkey.mp3` },
+  { id: 'adhan_abdulbasit', nameAr: 'الشيخ عبد الباسط عبد الصمد', nameEn: 'Sheikh Abdul Basit', tagAr: 'تراثي', tagEn: 'Classic', url: `${ADHAN_CDN_BASE}adhan_abdulbasit.mp3` },
+  { id: 'adhan_refaat', nameAr: 'الشيخ محمد رفعت', nameEn: 'Sheikh Muhammad Rifaat', tagAr: 'تراثي', tagEn: 'Classic', url: `${ADHAN_CDN_BASE}adhan_refaat.mp3` },
+  { id: 'adhan_husary', nameAr: 'الشيخ محمود خليل الحصري', nameEn: 'Sheikh Mahmoud Al-Husary', tagAr: 'تراثي', tagEn: 'Classic', url: `${ADHAN_CDN_BASE}adhan_husary.mp3` },
+  { id: 'adhan_minshawi', nameAr: 'الشيخ محمد صديق المنشاوي', nameEn: 'Sheikh Mohamed El-Minshawi', tagAr: 'تراثي', tagEn: 'Classic', url: `${ADHAN_CDN_BASE}adhan_minshawi.mp3` },
+  { id: 'adhan_banna', nameAr: 'الشيخ محمود علي البنا', nameEn: 'Sheikh Mahmoud Al-Banna', tagAr: 'تراثي', tagEn: 'Classic', url: `${ADHAN_CDN_BASE}adhan_banna.mp3` },
+  { id: 'adhan_naina', nameAr: 'الشيخ أحمد نعينع', nameEn: 'Sheikh Ahmad Naina', tagAr: 'تراثي', tagEn: 'Classic', url: `${ADHAN_CDN_BASE}adhan_naina.mp3` },
+  { id: 'adhan_tobar', nameAr: 'الشيخ نصر الدين طوبار', nameEn: 'Sheikh Nasr El-Din Tobar', tagAr: 'تراثي', tagEn: 'Classic', url: `${ADHAN_CDN_BASE}adhan_tobar.mp3` },
+  { id: 'adhan_aqsa', nameAr: 'أذان المسجد الأقصى (القدس)', nameEn: 'Al-Aqsa Mosque (Jerusalem)', tagAr: 'القدس', tagEn: 'Al-Aqsa', url: `${ADHAN_CDN_BASE}adhan_aqsa.mp3` },
+  { id: 'adhan_qatami', nameAr: 'الشيخ ناصر القطامي', nameEn: 'Sheikh Nasser Al-Qatami', tagAr: '', tagEn: '', url: `${ADHAN_CDN_BASE}adhan_qatami.mp3` },
+  { id: 'adhan_haram_raml', nameAr: 'الشيخ محمد رمل (المسجد الحرام)', nameEn: 'Sheikh Muhammad Raml (Makkah)', tagAr: '', tagEn: '', url: `${ADHAN_CDN_BASE}adhan_haram_raml.mp3` },
+  { id: 'adhan_emadi', nameAr: 'الشيخ أحمد العمادي', nameEn: 'Sheikh Ahmad Al-Emadi', tagAr: '', tagEn: '', url: `${ADHAN_CDN_BASE}adhan_emadi.mp3` },
+  { id: 'adhan_hamathani', nameAr: 'الشيخ ماجد الهمذاني', nameEn: 'Sheikh Majed Al-Hamathani', tagAr: '', tagEn: '', url: `${ADHAN_CDN_BASE}adhan_hamathani.mp3` },
+  { id: 'default', nameAr: 'نغمة إشعار عادية (بدون أذان)', nameEn: 'Standard Tone (No Adhan)', tagAr: '', tagEn: '', bundled: true },
 ];
+
+export async function listDownloadedAdhans() {
+  const set = new Set(['adhan_islam_sobhi', 'default']);
+  if (Capacitor.isNativePlatform() && Capacitor?.Plugins?.DeenSystem?.listDownloadedAdhans) {
+    try {
+      const res = await Capacitor.Plugins.DeenSystem.listDownloadedAdhans();
+      for (const id of (res?.ids || [])) set.add(id);
+    } catch {}
+  }
+  return set;
+}
+
+export async function downloadAdhanVoice(adhanId, onProgress) {
+  const voice = ADHAN_VOICES.find((v) => v.id === adhanId);
+  if (!voice) return false;
+  if (voice.bundled || !voice.url) return true;
+  if (!Capacitor.isNativePlatform() || !Capacitor?.Plugins?.DeenSystem?.downloadAdhanAudio) {
+    return true;
+  }
+  return new Promise(async (resolve) => {
+    let sub = null;
+    const finish = (ok) => {
+      try { sub?.remove?.(); } catch {}
+      resolve(ok);
+    };
+    try {
+      sub = await Capacitor.Plugins.DeenSystem.addListener('adhanDownloadProgress', (ev) => {
+        if (ev?.id !== adhanId) return;
+        if (ev.status === 'downloading') onProgress?.(Number(ev.progress) || 0);
+        else if (ev.status === 'done') {
+          onProgress?.(100);
+          finish(true);
+        } else if (ev.status === 'error' || ev.status === 'cancelled') {
+          finish(false);
+        }
+      });
+      const res = await Capacitor.Plugins.DeenSystem.downloadAdhanAudio({ id: adhanId, url: voice.url });
+      if (res?.alreadyDownloaded) {
+        onProgress?.(100);
+        finish(true);
+      } else if (!res?.started && !res?.alreadyDownloading) {
+        finish(false);
+      }
+    } catch {
+      finish(false);
+    }
+  });
+}
 
 export async function selectAdhanVoice(adhanId) {
   saveAdhanVoiceStorage(adhanId);
@@ -283,6 +345,26 @@ export async function requestIgnoreBatteryOptimization() {
   try {
     const res = await Capacitor.Plugins.DeenSystem.requestIgnoreBatteryOptimization();
     return Boolean(res?.requested);
+  } catch {
+    return false;
+  }
+}
+
+export async function openAppSettings() {
+  if (!Capacitor.isNativePlatform() || !Capacitor?.Plugins?.DeenSystem?.openAppSettings) return false;
+  try {
+    const res = await Capacitor.Plugins.DeenSystem.openAppSettings();
+    return Boolean(res?.opened);
+  } catch {
+    return false;
+  }
+}
+
+export async function openNotificationSettings() {
+  if (!Capacitor.isNativePlatform() || !Capacitor?.Plugins?.DeenSystem?.openNotificationSettings) return false;
+  try {
+    const res = await Capacitor.Plugins.DeenSystem.openNotificationSettings();
+    return Boolean(res?.opened);
   } catch {
     return false;
   }

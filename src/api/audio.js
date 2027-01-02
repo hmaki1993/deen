@@ -10,32 +10,67 @@ import { getSurahMeta } from './quran.js';
 import { showToast } from '../utils/toast.js';
 import { t, getLang } from '../i18n/index.js';
 
+const PARTIAL_SURAH_LISTS = {
+  'ar.islamsobhi': new Set([1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,38,41,42,43,44,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114]),
+  'ar.hazzabalushi': new Set([1,6,8,12,13,14,15,17,18,19,20,21,22,25,29,30,31,32,34,35,36,37,38,39,40,41,42,43,44,45,46,47,49,50,51,52,53,54,55,56,57,61,63,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114]),
+  'ar.fahdkandari': new Set([1,2,6,12,14,17,18,19,22,23,30,31,36,42,51,52,53,54,55,56,57,58,59,60,61,62,63,64,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114]),
+  'ar.muhammadrefaat': new Set([1,10,11,12,17,18,19,20,48,54,55,56,69,72,73,75,76,77,78,79,81,82,83,85,86,87,88,89,96,98,100]),
+};
+
 export const RECITERS = [
-  { id: 'ar.alafasy', nameAr: 'مشاري العفاسي', nameEn: 'Mishary Alafasy', tagAr: 'مرتل', tagEn: 'Murattal' },
-  { id: 'ar.alijaber', nameAr: 'علي جابر', nameEn: 'Ali Jaber', tagAr: 'مرتل', tagEn: 'Murattal' },
-  { id: 'ar.abdulbasitmurattal', nameAr: 'عبد الباسط عبد الصمد', nameEn: 'Abdul Basit', tagAr: 'مرتل', tagEn: 'Murattal' },
-  { id: 'ar.abdurrahmaansudais', nameAr: 'عبد الرحمن السديس', nameEn: 'Abdur-Rahmaan As-Sudais', tagAr: 'مرتل', tagEn: 'Murattal' },
-  { id: 'ar.mahermuaiqly', nameAr: 'ماهر المعيقلي', nameEn: 'Maher Al Muaiqly', tagAr: 'مرتل', tagEn: 'Murattal' },
-  { id: 'ar.husary', nameAr: 'محمود خليل الحصري', nameEn: 'Mahmoud Al-Husary', tagAr: 'مرتل', tagEn: 'Murattal' },
-  { id: 'ar.minshawiteacher', nameAr: 'محمد صديق المنشاوي', nameEn: 'Mohamed El-Minshawi', tagAr: 'المعلم مع الأطفال', tagEn: 'Teacher & Kids' },
-  { id: 'ar.ahmadsaud', nameAr: 'أحمد سعود', nameEn: 'Ahmad Saud', tagAr: 'طفل • البروج – الناس (٣٠ سورة)', tagEn: 'Child • Surahs 85–114', minSurah: 85 },
-  { id: 'ar.husayniazazi', nameAr: 'الحسيني العزازي', nameEn: 'Al-Husayni Al-Azazi', tagAr: 'المعلم • المجادلة – الناس (٥٧ سورة)', tagEn: 'Teacher • Surahs 58–114', minSurah: 58 },
-  { id: 'ar.minshawi', nameAr: 'محمد صديق المنشاوي', nameEn: 'Mohamed El-Minshawi', tagAr: 'مرتل', tagEn: 'Murattal' },
-  { id: 'ar.ahmedajamy', nameAr: 'أحمد بن علي العجمي', nameEn: 'Ahmed Al-Ajamy', tagAr: 'مرتل', tagEn: 'Murattal' },
-  { id: 'ar.shaatree', nameAr: 'أبو بكر الشاطري', nameEn: 'Abu Bakr Ash-Shaatree', tagAr: 'مرتل', tagEn: 'Murattal' },
-  { id: 'ar.saoodshuraym', nameAr: 'سعود الشريم', nameEn: 'Saood Ash-Shuraym', tagAr: 'مرتل', tagEn: 'Murattal' },
-  { id: 'ar.hudhaify', nameAr: 'علي الحذيفي', nameEn: 'Ali Al Huthaify', tagAr: 'مرتل', tagEn: 'Murattal' },
-  { id: 'ar.hanirifai', nameAr: 'هاني الرفاعي', nameEn: 'Hani Ar-Rifai', tagAr: 'مرتل', tagEn: 'Murattal' },
-  { id: 'ar.muhammadjibreel', nameAr: 'محمد جبريل', nameEn: 'Muhammad Jibreel', tagAr: 'مرتل', tagEn: 'Murattal' },
-  { id: 'ar.abdullahbasfar', nameAr: 'عبد الله بصفر', nameEn: 'Abdullah Basfar', tagAr: 'مرتل', tagEn: 'Murattal' },
-  { id: 'ar.abdulsamad', nameAr: 'عبد الباسط عبد الصمد', nameEn: 'Abdul Basit', tagAr: 'مجود', tagEn: 'Mujawwad' },
-  { id: 'ar.husarymujawwad', nameAr: 'محمود خليل الحصري', nameEn: 'Mahmoud Al-Husary', tagAr: 'مجود', tagEn: 'Mujawwad' },
-  { id: 'ar.husarymuallim', nameAr: 'محمود خليل الحصري', nameEn: 'Mahmoud Al-Husary', tagAr: 'المعلم', tagEn: 'Teacher' },
-  { id: 'ar.ibrahimakhbar', nameAr: 'إبراهيم الأخضر', nameEn: 'Ibrahim Al-Akhdar', tagAr: 'مرتل', tagEn: 'Murattal' },
-  { id: 'ar.minshawimujawwad', nameAr: 'محمد صديق المنشاوي', nameEn: 'Mohamed El-Minshawi', tagAr: 'مجود', tagEn: 'Mujawwad' },
-  { id: 'ar.muhammadayyoub', nameAr: 'محمد أيوب', nameEn: 'Muhammad Ayyoub', tagAr: 'مرتل', tagEn: 'Murattal' },
-  { id: 'ar.parhizgar', nameAr: 'شهريار برهيزكار', nameEn: 'Shahriar Parhizgar', tagAr: 'مرتل', tagEn: 'Murattal' },
-  { id: 'ar.aymanswoaid', nameAr: 'أيمن سويد', nameEn: 'Ayman Sowaid', tagAr: 'معلم التجويد', tagEn: 'Tajweed Teacher' },
+  { id: 'ar.alafasy', nameAr: 'مشاري العفاسي', nameEn: 'Mishary Alafasy', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.yasserdosari', nameAr: 'ياسر الدوسري', nameEn: 'Yasser Al-Dosari', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.nasserqatami', nameAr: 'ناصر القطامي', nameEn: 'Nasser Al-Qatami', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.islamsobhi', nameAr: 'إسلام صبحي', nameEn: 'Islam Sobhi', tagAr: 'مرتل • ١٠٩ سورة (من الفاتحة إلى الناس عدا ٥ سور)', tagEn: 'Murattal • 109 Surahs (Al-Fatihah – An-Nas, 5 missing)', surahCount: 109 },
+  { id: 'ar.ahmadnufais', nameAr: 'أحمد النفيس', nameEn: 'Ahmad Al-Nufais', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.abdulbasitmurattal', nameAr: 'عبد الباسط عبد الصمد', nameEn: 'Abdul Basit', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.abdurrahmaansudais', nameAr: 'عبد الرحمن السديس', nameEn: 'Abdur-Rahmaan As-Sudais', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.mahermuaiqly', nameAr: 'ماهر المعيقلي', nameEn: 'Maher Al Muaiqly', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.husary', nameAr: 'محمود خليل الحصري', nameEn: 'Mahmoud Al-Husary', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.minshawi', nameAr: 'محمد صديق المنشاوي', nameEn: 'Mohamed El-Minshawi', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.saadghamdi', nameAr: 'سعد الغامدي', nameEn: 'Saad Al-Ghamdi', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.faresabbad', nameAr: 'فارس عباد', nameEn: 'Fares Abbad', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.khalidjalil', nameAr: 'خالد الجليل', nameEn: 'Khalid Al-Jalil', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.idreesabkar', nameAr: 'إدريس أبكر', nameEn: 'Idrees Abkar', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.badrturki', nameAr: 'بدر التركي', nameEn: 'Badr Al-Turki', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.mansoursalimi', nameAr: 'منصور السالمي', nameEn: 'Mansour Al-Salimi', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.raadkurdi', nameAr: 'رعد محمد الكردي', nameEn: 'Raad Al-Kurdi', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.abdullahkamel', nameAr: 'عبد الله كامل', nameEn: 'Abdullah Kamel', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.bandarbaleela', nameAr: 'بندر بليلة', nameEn: 'Bandar Baleela', tagAr: 'إمام الحرم • ١١٤ سورة', tagEn: 'Haram Imam • 114 Surahs' },
+  { id: 'ar.abdullahjuhani', nameAr: 'عبد الله عواد الجهني', nameEn: 'Abdullah Al-Juhani', tagAr: 'إمام الحرم • ١١٤ سورة', tagEn: 'Haram Imam • 114 Surahs' },
+  { id: 'ar.salahbudair', nameAr: 'صلاح البدير', nameEn: 'Salah Al-Budair', tagAr: 'إمام المسجد النبوي • ١١٤ سورة', tagEn: 'Madinah Imam • 114 Surahs' },
+  { id: 'ar.abdulmohsenqasim', nameAr: 'عبد المحسن القاسم', nameEn: 'Abdulmohsen Al-Qasim', tagAr: 'إمام المسجد النبوي • ١١٤ سورة', tagEn: 'Madinah Imam • 114 Surahs' },
+  { id: 'ar.muhammadluhaidan', nameAr: 'محمد اللحيدان', nameEn: 'Muhammad Al-Luhaidan', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.wadeeyamani', nameAr: 'وديع اليمني', nameEn: 'Wadee Al-Yamani', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.salahbukhatir', nameAr: 'صلاح بو خاطر', nameEn: 'Salah Bukhatir', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.zainahmad', nameAr: 'الزين محمد أحمد', nameEn: 'Al-Zain Muhammad', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.hazzabalushi', nameAr: 'هزاع البلوشي', nameEn: 'Hazza Al-Balushi', tagAr: 'مرتل • ٩١ سورة (من الفاتحة إلى الناس — مختارة)', tagEn: 'Murattal • 91 Surahs (Al-Fatihah – An-Nas, selected)', surahCount: 91 },
+  { id: 'ar.fahdkandari', nameAr: 'فهد الكندري', nameEn: 'Fahd Al-Kandari', tagAr: 'مرتل • ٧٧ سورة (من الفاتحة إلى الناس — كاملة من الذاريات)', tagEn: 'Murattal • 77 Surahs (Al-Fatihah – An-Nas, full from Adh-Dhariyat)', surahCount: 77 },
+  { id: 'ar.mahmoudbanna', nameAr: 'محمود علي البنا', nameEn: 'Mahmoud Ali Al-Banna', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.mahmoudbannamujawwad', nameAr: 'محمود علي البنا', nameEn: 'Mahmoud Ali Al-Banna', tagAr: 'مجود • ١١٤ سورة', tagEn: 'Mujawwad • 114 Surahs' },
+  { id: 'ar.mustafaismail', nameAr: 'مصطفى إسماعيل', nameEn: 'Mustafa Ismail', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.muhammadtablawi', nameAr: 'محمد محمود الطبلاوي', nameEn: 'Muhammad Al-Tablawi', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.ahmadnaina', nameAr: 'أحمد نعينع', nameEn: 'Ahmad Naina', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.muhammadrefaat', nameAr: 'محمد رفعت', nameEn: 'Muhammad Rifaat', tagAr: 'مرتل • ٣١ سورة (من الفاتحة إلى العاديات)', tagEn: 'Murattal • 31 Surahs (Al-Fatihah – Al-Adiyat)', surahCount: 31 },
+  { id: 'ar.alijaber', nameAr: 'علي جابر', nameEn: 'Ali Jaber', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.minshawiteacher', nameAr: 'محمد صديق المنشاوي', nameEn: 'Mohamed El-Minshawi', tagAr: 'المعلم مع الأطفال • ١١٤ سورة', tagEn: 'Teacher & Kids • 114 Surahs' },
+  { id: 'ar.ahmadsaud', nameAr: 'أحمد سعود', nameEn: 'Ahmad Saud', tagAr: 'طفل • ٣٠ سورة (من البروج إلى الناس)', tagEn: 'Child • 30 Surahs (Al-Buruj – An-Nas)', minSurah: 85 },
+  { id: 'ar.husayniazazi', nameAr: 'الحسيني العزازي', nameEn: 'Al-Husayni Al-Azazi', tagAr: 'المعلم • ٥٧ سورة (من المجادلة إلى الناس)', tagEn: 'Teacher • 57 Surahs (Al-Mujadila – An-Nas)', minSurah: 58 },
+  { id: 'ar.ahmedajamy', nameAr: 'أحمد بن علي العجمي', nameEn: 'Ahmed Al-Ajamy', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.shaatree', nameAr: 'أبو بكر الشاطري', nameEn: 'Abu Bakr Ash-Shaatree', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.saoodshuraym', nameAr: 'سعود الشريم', nameEn: 'Saood Ash-Shuraym', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.hudhaify', nameAr: 'علي الحذيفي', nameEn: 'Ali Al Huthaify', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.hanirifai', nameAr: 'هاني الرفاعي', nameEn: 'Hani Ar-Rifai', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.muhammadjibreel', nameAr: 'محمد جبريل', nameEn: 'Muhammad Jibreel', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.abdullahbasfar', nameAr: 'عبد الله بصفر', nameEn: 'Abdullah Basfar', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.abdulsamad', nameAr: 'عبد الباسط عبد الصمد', nameEn: 'Abdul Basit', tagAr: 'مجود • ١١٤ سورة', tagEn: 'Mujawwad • 114 Surahs' },
+  { id: 'ar.husarymujawwad', nameAr: 'محمود خليل الحصري', nameEn: 'Mahmoud Al-Husary', tagAr: 'مجود • ١١٤ سورة', tagEn: 'Mujawwad • 114 Surahs' },
+  { id: 'ar.husarymuallim', nameAr: 'محمود خليل الحصري', nameEn: 'Mahmoud Al-Husary', tagAr: 'المعلم • ١١٤ سورة', tagEn: 'Teacher • 114 Surahs' },
+  { id: 'ar.ibrahimakhbar', nameAr: 'إبراهيم الأخضر', nameEn: 'Ibrahim Al-Akhdar', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.minshawimujawwad', nameAr: 'محمد صديق المنشاوي', nameEn: 'Mohamed El-Minshawi', tagAr: 'مجود • ١١٤ سورة', tagEn: 'Mujawwad • 114 Surahs' },
+  { id: 'ar.muhammadayyoub', nameAr: 'محمد أيوب', nameEn: 'Muhammad Ayyoub', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.parhizgar', nameAr: 'شهريار برهيزكار', nameEn: 'Shahriar Parhizgar', tagAr: 'مرتل • ١١٤ سورة', tagEn: 'Murattal • 114 Surahs' },
+  { id: 'ar.aymanswoaid', nameAr: 'أيمن سويد', nameEn: 'Ayman Sowaid', tagAr: 'معلم التجويد • ١١٤ سورة', tagEn: 'Tajweed Teacher • 114 Surahs' },
 ];
 
 const EVERYAYAH_RECITERS = {
@@ -105,6 +140,34 @@ const MP3QURAN_TIMING_RECITERS = {
   'ar.alijaber': { id: 76, base: 'https://cdn.mp3quran.net/audio/ali-jaber/r1/' },
   'ar.ahmadsaud': { id: 7, base: 'https://cdn.mp3quran.net/audio/ahmad-saud/r1/' },
   'ar.husayniazazi': { id: 11, base: 'https://cdn.mp3quran.net/audio/husayni-azazi/r1/' },
+  'ar.yasserdosari': { id: 92, base: 'https://cdn.mp3quran.net/audio/yasser-dosari/r1/' },
+  'ar.nasserqatami': { id: 86, base: 'https://cdn.mp3quran.net/audio/nasser-qatami/r1/' },
+  'ar.islamsobhi': { id: 253, base: 'https://cdn.mp3quran.net/audio/islam-sobhi/r1/' },
+  'ar.ahmadnufais': { id: 259, base: 'https://cdn.mp3quran.net/audio/ahmad-nufais/r1/' },
+  'ar.saadghamdi': { id: 30, base: 'https://cdn.mp3quran.net/audio/saad-ghamdi/r1/' },
+  'ar.faresabbad': { id: 81, base: 'https://cdn.mp3quran.net/audio/fares-abbad/r1/' },
+  'ar.khalidjalil': { id: 20, base: 'https://cdn.mp3quran.net/audio/khalid-jalil/r1/' },
+  'ar.idreesabkar': { id: 12, base: 'https://cdn.mp3quran.net/audio/idrees-abkar/r1/' },
+  'ar.badrturki': { id: 254, base: 'https://cdn.mp3quran.net/audio/badr-turki/r1/' },
+  'ar.mansoursalimi': { id: 245, base: 'https://cdn.mp3quran.net/audio/mansour-salimi/r1/' },
+  'ar.raadkurdi': { id: 221, base: 'https://cdn.mp3quran.net/audio/raad-kurdi/r1/' },
+  'ar.abdullahkamel': { id: 267, base: 'https://cdn.mp3quran.net/audio/abdullah-kamel/r1/' },
+  'ar.bandarbaleela': { id: 217, base: 'https://cdn.mp3quran.net/audio/bandar-baleela/r1/' },
+  'ar.abdullahjuhani': { id: 62, base: 'https://cdn.mp3quran.net/audio/abdullah-juhani/r1/' },
+  'ar.salahbudair': { id: 43, base: 'https://cdn.mp3quran.net/audio/salah-budair/r1/' },
+  'ar.abdulmohsenqasim': { id: 67, base: 'https://cdn.mp3quran.net/audio/abdulmohsen-qasim/r1/' },
+  'ar.muhammadluhaidan': { id: 107, base: 'https://cdn.mp3quran.net/audio/muhammad-luhaidan/r1/' },
+  'ar.wadeeyamani': { id: 219, base: 'https://cdn.mp3quran.net/audio/wadee-yamani/r1/' },
+  'ar.salahbukhatir': { id: 46, base: 'https://cdn.mp3quran.net/audio/salah-bukhatir/r1/' },
+  'ar.zainahmad': { id: 13, base: 'https://cdn.mp3quran.net/audio/zain-ahmad/r1/' },
+  'ar.hazzabalushi': { id: 231, base: 'https://cdn.mp3quran.net/audio/hazza-balushi/r1/' },
+  'ar.fahdkandari': { id: 83, base: 'https://cdn.mp3quran.net/audio/fahad-kandari/r1/' },
+  'ar.mahmoudbanna': { id: 121, base: 'https://cdn.mp3quran.net/audio/mahmoud-banna/r1/' },
+  'ar.mahmoudbannamujawwad': { id: 122, base: 'https://cdn.mp3quran.net/audio/mahmoud-banna/r2/' },
+  'ar.mustafaismail': { id: 125, base: 'https://cdn.mp3quran.net/audio/mustafa-ismail/r1/' },
+  'ar.muhammadtablawi': { id: 106, base: 'https://cdn.mp3quran.net/audio/muhammad-tablawi/r1/' },
+  'ar.ahmadnaina': { id: 9, base: 'https://cdn.mp3quran.net/audio/ahmad-naina/r1/' },
+  'ar.muhammadrefaat': { id: 241, base: 'https://cdn.mp3quran.net/audio/muhammad-refaat/r1/' },
 };
 
 const surahTimingCache = new Map();
@@ -262,8 +325,13 @@ const FULL_SURAH_BASE_URLS = {
 
 export function isReciterAvailableForSurah(reciterId, surahNumber) {
   const rec = RECITERS.find((r) => r.id === reciterId);
-  if (rec?.minSurah && surahNumber && surahNumber < rec.minSurah) {
+  const sNum = Number(surahNumber);
+  if (rec?.minSurah && sNum && sNum < rec.minSurah) {
     return false;
+  }
+  const set = PARTIAL_SURAH_LISTS[reciterId];
+  if (set && sNum) {
+    return set.has(sNum);
   }
   return true;
 }
@@ -272,15 +340,104 @@ export function getReciterUnavailableMessage(reciterId) {
   const rec = RECITERS.find((r) => r.id === reciterId);
   const lang = getLang();
   const minS = rec?.minSurah;
+  const rName = rec ? (lang === 'ar' ? rec.nameAr : rec.nameEn) : '';
   if (minS) {
     const meta = getSurahMeta(minS);
     const sName = meta ? (lang === 'ar' ? meta.name : meta.englishName) : String(minS);
-    const rName = rec ? (lang === 'ar' ? rec.nameAr : rec.nameEn) : '';
     return lang === 'ar'
       ? `تلاوة ${rName} متاحة بدءاً من ${sName} إلى الناس`
       : `${rName} recitation is available from ${sName} to An-Nas`;
   }
+  if (rec?.surahCount) {
+    return lang === 'ar'
+      ? `هذه السورة غير متوفرة في تسجيلات ${rName} (${rec.surahCount} سورة فقط)`
+      : `This surah is not recorded by ${rName} (${rec.surahCount} surahs available)`;
+  }
   return t('audio_error');
+}
+
+const downloadedQuranCache = new Map(); // `${reciterId}:${surah}` -> nativePath
+const webBlobUrlCache = new Map(); // `${reciterId}:${surah}` -> objectURL
+const DL_QURAN_LS_KEY = 'deen_dl_quran_surahs_v1';
+
+function markSurahDownloadedPersisted(reciterId, surahNumber) {
+  if (!reciterId || !surahNumber) return;
+  try {
+    const raw = localStorage.getItem(DL_QURAN_LS_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    const key = `${reciterId}:${surahNumber}`;
+    if (Array.isArray(list) && !list.includes(key)) {
+      list.push(key);
+      localStorage.setItem(DL_QURAN_LS_KEY, JSON.stringify(list));
+    }
+  } catch {}
+}
+
+export function setDownloadedSurahPath(reciterId, surahNumber, nativePath) {
+  if (reciterId && surahNumber && nativePath) {
+    downloadedQuranCache.set(`${reciterId}:${surahNumber}`, nativePath);
+    markSurahDownloadedPersisted(reciterId, surahNumber);
+  }
+}
+
+export function isSurahDownloadedForReciter(reciterId, surahNumber) {
+  const key = `${reciterId}:${surahNumber}`;
+  return downloadedQuranCache.has(key) || webBlobUrlCache.has(key);
+}
+
+export function hasAnyDownloadedSurahForReciter(reciterId) {
+  const prefix = `${reciterId}:`;
+  for (const k of downloadedQuranCache.keys()) {
+    if (k.startsWith(prefix)) return true;
+  }
+  for (const k of webBlobUrlCache.keys()) {
+    if (k.startsWith(prefix)) return true;
+  }
+  return false;
+}
+
+export async function loadDownloadedSurahsForReciter(reciterId) {
+  if (!Capacitor.isNativePlatform() || !Capacitor.Plugins?.DeenSystem?.listDownloadedQuranSurahs) {
+    return;
+  }
+  try {
+    const res = await Capacitor.Plugins.DeenSystem.listDownloadedQuranSurahs({ reciterId });
+    for (const f of (res?.files || [])) {
+      if (f?.surah && f?.path) {
+        downloadedQuranCache.set(`${reciterId}:${f.surah}`, f.path);
+        markSurahDownloadedPersisted(reciterId, f.surah);
+      }
+    }
+  } catch {}
+}
+
+export async function loadAllDownloadedQuranSurahs() {
+  if (!Capacitor.isNativePlatform() || !Capacitor.Plugins?.DeenSystem?.listDownloadedQuranSurahs) {
+    return;
+  }
+  await Promise.all(RECITERS.map((r) => loadDownloadedSurahsForReciter(r.id).catch(() => {})));
+}
+
+export function getFullSurahAudioUrlForReciter(reciterId, surahNumber) {
+  if (!isReciterAvailableForSurah(reciterId, surahNumber)) return null;
+  const pad3 = (num) => String(num).padStart(3, '0');
+  const qdc = QDC_DIRECT_URLS[reciterId];
+  if (qdc) {
+    return `${qdc.base}${qdc.pad ? pad3(surahNumber) : surahNumber}.mp3`;
+  }
+  const mp3q = MP3QURAN_TIMING_RECITERS[reciterId];
+  if (mp3q) {
+    return `${mp3q.base}${pad3(surahNumber)}.mp3`;
+  }
+  const baseUrl = FULL_SURAH_BASE_URLS[reciterId];
+  if (!baseUrl) return null;
+  return `${baseUrl}${pad3(surahNumber)}.mp3`;
+}
+
+export function setWebSurahBlobUrl(reciterId, surahNumber, blobUrl) {
+  if (reciterId && surahNumber && blobUrl) {
+    webBlobUrlCache.set(`${reciterId}:${surahNumber}`, blobUrl);
+  }
 }
 
 export function getReciterPreviewUrl(reciterId) {
@@ -306,19 +463,16 @@ export function getAudioUrl(surahNumber, ayahNumberInSurah) {
 
 export function getFullSurahAudioUrl(surahNumber) {
   const reciterId = getReciter();
-  if (!isReciterAvailableForSurah(reciterId, surahNumber)) return null;
-  const pad3 = (num) => String(num).padStart(3, '0');
-  const qdc = QDC_DIRECT_URLS[reciterId];
-  if (qdc) {
-    return `${qdc.base}${qdc.pad ? pad3(surahNumber) : surahNumber}.mp3`;
+  const key = `${reciterId}:${surahNumber}`;
+  const nativePath = downloadedQuranCache.get(key);
+  if (nativePath && Capacitor.isNativePlatform()) {
+    try {
+      return Capacitor.convertFileSrc(nativePath);
+    } catch {}
   }
-  const mp3q = MP3QURAN_TIMING_RECITERS[reciterId];
-  if (mp3q) {
-    return `${mp3q.base}${pad3(surahNumber)}.mp3`;
-  }
-  const baseUrl = FULL_SURAH_BASE_URLS[reciterId];
-  if (!baseUrl) return null;
-  return `${baseUrl}${pad3(surahNumber)}.mp3`;
+  const webBlob = webBlobUrlCache.get(key);
+  if (webBlob) return webBlob;
+  return getFullSurahAudioUrlForReciter(reciterId, surahNumber);
 }
 
 export function getCurrentReciterName() {

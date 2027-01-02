@@ -50,12 +50,9 @@ public final class PrayerPreReminderOverlay {
 
     private PrayerPreReminderOverlay() {}
 
-    public static boolean canShow(Context context) {
+    public static boolean isScreenUnlocked(Context context) {
         if (context == null) return false;
         Context appCtx = context.getApplicationContext();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(appCtx)) {
-            return false;
-        }
         try {
             android.app.KeyguardManager km = (android.app.KeyguardManager) appCtx.getSystemService(Context.KEYGUARD_SERVICE);
             if (km != null && km.isKeyguardLocked()) {
@@ -68,6 +65,15 @@ public final class PrayerPreReminderOverlay {
         } catch (Exception ignored) {
         }
         return true;
+    }
+
+    public static boolean canShow(Context context) {
+        if (context == null) return false;
+        Context appCtx = context.getApplicationContext();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(appCtx)) {
+            return false;
+        }
+        return isScreenUnlocked(appCtx);
     }
 
     public static boolean show(Context context, String prayerNameAr, String prayerNameEn) {
@@ -262,6 +268,28 @@ public final class PrayerPreReminderOverlay {
         return true;
     }
 
+    public static boolean showFloatingDhikr(Context context, String dhikrText) {
+        return showFloatingDhikr(context, dhikrText, 3000L, null);
+    }
+
+    public static boolean showFloatingDhikr(Context context, String dhikrText, Runnable onOverlayFailed) {
+        return showFloatingDhikr(context, dhikrText, 3000L, onOverlayFailed);
+    }
+
+    public static boolean showFloatingDhikr(Context context, String dhikrText, long durationMs, Runnable onOverlayFailed) {
+        if (context == null || dhikrText == null || dhikrText.trim().isEmpty()) return false;
+        final Context appCtx = context.getApplicationContext();
+        if (!canShow(appCtx)) return false;
+        final String safeText = dhikrText.trim();
+        final long safeDurationMs = Math.max(1500L, Math.min(30_000L, durationMs));
+        MAIN_HANDLER.post(() -> {
+            boolean isAr = "ar".equals(TasbeehStore.getWidgetLang(appCtx));
+            String sub = isAr ? "ذكر الله • اضغط للإخفاء" : "Remembrance • Tap to dismiss";
+            showOnMainThread(appCtx, safeText, sub, "✦", safeDurationMs, false, false, null, true, onOverlayFailed);
+        });
+        return true;
+    }
+
     public static boolean showTasbeehMilestone(
         Context context,
         String dhikrLabelAr,
@@ -394,8 +422,8 @@ public final class PrayerPreReminderOverlay {
             }
 
             int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
-            int maxCardW = Math.min(dp(ctx, 376), screenW - dp(ctx, 14));
-            int maxTextW = Math.max(dp(ctx, 210), maxCardW - dp(ctx, 74));
+            int maxCardW = Math.min(dp(ctx, 412), screenW - dp(ctx, 10));
+            int maxTextW = Math.max(dp(ctx, 230), maxCardW - dp(ctx, 68));
 
             // Content Row: Gold Badge + Title & Subtitle (clean, NO moving progress bar!)
             LinearLayout row = new LinearLayout(ctx);
@@ -441,7 +469,7 @@ public final class PrayerPreReminderOverlay {
             sub.setGravity(isAr ? Gravity.RIGHT : Gravity.LEFT);
 
             if (singleLine) {
-                int titleNeededW = fitSingleLineText(title, titleStr, 13.5f, 10.0f, maxTextW);
+                int titleNeededW = fitSingleLineText(title, titleStr, 14.0f, 9.5f, maxTextW);
                 int subNeededW = fitSingleLineText(sub, subStr, 11.5f, 9.0f, maxTextW);
                 int exactColW = Math.min(maxTextW, Math.max(titleNeededW, subNeededW));
                 textCol.setLayoutParams(new LinearLayout.LayoutParams(
@@ -578,7 +606,8 @@ public final class PrayerPreReminderOverlay {
 
             pendingDismiss = () -> slideOutAndDismiss(card, root);
             MAIN_HANDLER.postDelayed(pendingDismiss, dismissMs);
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            android.util.Log.w("DeenOverlay", "Overlay addView failed", e);
             dismissImmediate();
             if (onOverlayFailed != null) {
                 try { onOverlayFailed.run(); } catch (Exception ignored2) {}

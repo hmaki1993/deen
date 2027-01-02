@@ -570,7 +570,7 @@
     <main id="dash-view" class="hidden">
       <div class="tabs">
         <button class="tab-btn is-active" data-tab="analytics" type="button">الإحصائيات والأجهزة</button>
-        <button class="tab-btn" data-tab="dhikr" type="button">الذكر الجانبي (3 ثوانٍ)</button>
+        <button class="tab-btn" data-tab="dhikr" type="button">الذكر الجانبي</button>
       </div>
 
       <section id="tab-analytics">
@@ -614,6 +614,24 @@
 
       <section id="tab-dhikr" class="hidden">
         <div class="card">
+          <h3 class="section-title">إعدادات الظهور للجميع</h3>
+          <div class="grid-2" style="gap:16px 20px;margin-bottom:14px;">
+            <div class="field" style="margin-bottom:0;">
+              <label for="cfg-interval">تظهر كل (دقيقة) — <span style="color:var(--muted);">0 = إيقاف</span></label>
+              <input id="cfg-interval" class="input" type="number" min="0" max="1440" value="5" dir="ltr" />
+            </div>
+            <div class="field" style="margin-bottom:0;">
+              <label for="cfg-duration">مدة الظهور على الشاشة (ثانية)</label>
+              <input id="cfg-duration" class="input" type="number" min="2" max="30" value="3" dir="ltr" />
+            </div>
+          </div>
+          <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+            <button id="btn-save-cfg" class="btn btn--primary" type="button">حفظ الإعدادات للجميع</button>
+            <span id="cfg-msg" class="msg" style="margin-top:0;"></span>
+          </div>
+        </div>
+
+        <div class="card">
           <h3 class="section-title">إضافة ذكر أو رسالة جديدة</h3>
           <div class="field">
             <label for="dhikr-ar">النص العربي</label>
@@ -644,7 +662,7 @@
 
   <div id="preview-toast" class="preview-toast">
     <div id="preview-toast-text"></div>
-    <div style="font-size:0.74rem;color:var(--muted);margin-top:4px;">ذكر الله • يختفي تلقائياً بعد 3 ثوانٍ</div>
+    <div id="preview-toast-sub" style="font-size:0.74rem;color:var(--muted);margin-top:4px;">ذكر الله • يختفي تلقائياً بعد 3 ثوانٍ</div>
   </div>
 
   <script>
@@ -847,12 +865,26 @@
       `).join('') || '<tr><td colspan="5" style="color:var(--muted);">لا توجد أجهزة مسجلة بعد</td></tr>';
     }
 
+    const CONFIG_MARKER = '__DEEN_CONFIG__';
+    let configRowId = null;
+
     async function loadDhikrList() {
       const res = await fetch(SUPABASE_URL + '/rest/v1/dhikr_broadcasts?select=*&order=is_pinned.desc,priority.desc,created_at.desc', {
         headers: authHeaders(),
       });
       const rows = await res.json();
-      $('dhikr-list').innerHTML = (Array.isArray(rows) ? rows : []).map((r) => `
+      const allRows = Array.isArray(rows) ? rows : [];
+      const cfg = allRows.find((r) => r && r.text_ar === CONFIG_MARKER);
+      if (cfg) {
+        configRowId = cfg.id;
+        try {
+          const parsed = JSON.parse(cfg.text_en || '{}');
+          if (Number.isFinite(Number(parsed.interval_min))) $('cfg-interval').value = String(parsed.interval_min);
+          if (Number.isFinite(Number(parsed.duration_sec))) $('cfg-duration').value = String(parsed.duration_sec);
+        } catch {}
+      }
+      const listRows = allRows.filter((r) => r && r.text_ar !== CONFIG_MARKER);
+      $('dhikr-list').innerHTML = listRows.map((r) => `
         <div class="dhikr-item ${r.is_pinned ? 'is-pinned' : ''}" data-id="${esc(r.id)}">
           <div style="display:flex;justify-content:space-between;gap:12px;align-items:baseline;">
             <div class="dhikr-item__ar">${esc(r.text_ar)}</div>
@@ -867,6 +899,44 @@
         </div>
       `).join('') || '<div style="color:var(--muted);font-size:0.86rem;">لا توجد أذكار مضافة</div>';
     }
+
+    $('btn-save-cfg').onclick = async () => {
+      const interval_min = Math.max(0, Math.min(1440, parseInt($('cfg-interval').value, 10) || 0));
+      const duration_sec = Math.max(2, Math.min(30, parseInt($('cfg-duration').value, 10) || 3));
+      $('cfg-interval').value = String(interval_min);
+      $('cfg-duration').value = String(duration_sec);
+      $('cfg-msg').textContent = 'جاري الحفظ...';
+      $('cfg-msg').classList.remove('is-err');
+      const payload = {
+        text_ar: CONFIG_MARKER,
+        text_en: JSON.stringify({ interval_min, duration_sec }),
+        is_pinned: false,
+        is_active: true,
+        priority: -9999,
+        updated_at: new Date().toISOString(),
+      };
+      const res = configRowId
+        ? await fetch(SUPABASE_URL + `/rest/v1/dhikr_broadcasts?id=eq.${encodeURIComponent(configRowId)}`, {
+            method: 'PATCH',
+            headers: authHeaders(),
+            body: JSON.stringify(payload),
+          })
+        : await fetch(SUPABASE_URL + '/rest/v1/dhikr_broadcasts', {
+            method: 'POST',
+            headers: authHeaders({ Prefer: 'return=representation' }),
+            body: JSON.stringify(payload),
+          });
+      if (res.ok) {
+        if (!configRowId) {
+          const inserted = await res.json().catch(() => null);
+          if (Array.isArray(inserted) && inserted[0]?.id) configRowId = inserted[0].id;
+        }
+        $('cfg-msg').textContent = `تم الحفظ: كل ${interval_min} دقيقة لمدة ${duration_sec} ثوانٍ`;
+      } else {
+        $('cfg-msg').classList.add('is-err');
+        $('cfg-msg').textContent = 'تعذر الحفظ (' + res.status + ')';
+      }
+    };
 
     $('dhikr-ar').addEventListener('input', () => {
       $('dhikr-msg').textContent = '';
@@ -931,10 +1001,12 @@
     let previewT = null;
     $('btn-preview-toast').onclick = () => {
       const txt = $('dhikr-ar').value.trim() || 'سُبْحَانَ اللَّهِ وَبِحَمْدِهِ، سُبْحَانَ اللَّهِ الْعَظِيمِ';
+      const sec = Math.max(2, Math.min(30, parseInt($('cfg-duration').value, 10) || 3));
       $('preview-toast-text').textContent = txt;
+      $('preview-toast-sub').textContent = `ذكر الله • يختفي تلقائياً بعد ${sec} ثوانٍ`;
       $('preview-toast').classList.add('is-open');
       clearTimeout(previewT);
-      previewT = setTimeout(() => $('preview-toast').classList.remove('is-open'), 3000);
+      previewT = setTimeout(() => $('preview-toast').classList.remove('is-open'), sec * 1000);
     };
 
     $('btn-refresh').onclick = async () => {

@@ -32,6 +32,29 @@ const PRESSABLE_SELECTOR = [
   '.tasbeeh-dhikr-chip__main',
   '.adhan-voice-select',
   '.adhan-preview-btn',
+  '.floating-dhikr-chip',
+  '.juz-card',
+  '.rub-card',
+  '.bookmark-card',
+  '.prayer-row',
+  '.prayer-tracker-pill',
+  '.theme-mode-btn',
+  '.lang-btn',
+  '.nav-tab',
+  '.khatmah-day-card',
+  '.quran-list-tab',
+  '.quran-top-btn',
+  '.back-btn',
+  '.story-back-link',
+].join(', ');
+
+const FIXED_INSTANT_SELECTOR = [
+  '#theme-toggle-btn',
+  '#lang-toggle-btn',
+  '.mushaf-header .icon-btn',
+  '.ap-btn',
+  '.ap-pill-btn',
+  '.story-audio-bar button',
 ].join(', ');
 
 // Elements that already handle pointerdown/touchstart natively or require native browser behavior
@@ -51,48 +74,15 @@ const NATIVE_SKIP_SELECTOR = [
   '.mushaf-zoom-step-val',
   '#mushaf-appearance-close',
   '#mushaf-zoom-slider',
+  '#btn-mushaf-appearance',
+  '#mushaf-sheet-backdrop',
+  '#mushaf-zoom-pill',
+  '.clock-picker-backdrop',
   '.quran-list-tab',
   '#home-clock-btn',
   '.clock-picker-carousel',
   '#tasbeeh-ring-btn',
   '.pin-input',
-].join(', ');
-
-// Fixed non-scrolling controls where firing on pointerdown (0ms) is safe & instant
-const INSTANT_DOWN_SELECTOR = [
-  '.app-header button',
-  '.mushaf-header button',
-  '.audio-player button',
-  '.audio-settings-card .ap-pill-btn',
-  '.context-menu-bubble .bubble-btn',
-  '.header-action-pill',
-  '.cal-nav-btn',
-  '.cal-today-pill',
-  '#tafsir-prev-ayah',
-  '#tafsir-next-ayah',
-  '#tafsir-sheet-close',
-  '#tafsir-fs-dec',
-  '#tafsir-fs-inc',
-  '#tafsir-copy-btn',
-  '#close-reciter-modal',
-  '#story-fs-dec',
-  '#story-fs-inc',
-  '#global-story-mp3-open',
-  '#global-story-mp3-prev',
-  '#global-story-mp3-play',
-  '#global-story-mp3-next',
-  '#global-story-mp3-speed',
-  '#global-story-mp3-stop',
-  '#story-mark-read',
-  '#bookmarks-sheet-close',
-  '#btn-bookmark-current-page',
-  '#khatmah-open-modal',
-  '#quran-search-toggle',
-  '#surah-search-clear',
-  '.khatmah-modal-close',
-  '.khatmah-preset-btn',
-  '#mushaf-jump-page-go',
-  '.mushaf-zoom-pill.is-resettable',
 ].join(', ');
 
 let initialized = false;
@@ -106,7 +96,7 @@ export function initFastTap() {
   let downX = 0;
   let downY = 0;
   let downPointerId = null;
-  let suppressedUntil = 0;
+  let pendingGhostClick = null;
   let lastScrollAt = 0;
   let isDispatchingFastClick = false;
 
@@ -131,16 +121,9 @@ export function initFastTap() {
     }
   };
 
-  let lastFastTarget = null;
-  let lastFastX = 0;
-  let lastFastY = 0;
-
   const triggerFastClick = (target, clientX = 0, clientY = 0) => {
     if (!target || target.disabled || target.getAttribute('aria-disabled') === 'true') return;
-    suppressedUntil = performance.now() + 700;
-    lastFastTarget = target;
-    lastFastX = clientX;
-    lastFastY = clientY;
+    pendingGhostClick = { target, x: clientX, y: clientY, until: performance.now() + 450 };
     isDispatchingFastClick = true;
     try {
       target.click();
@@ -153,6 +136,7 @@ export function initFastTap() {
     'pointerdown',
     (e) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
+      pendingGhostClick = null;
       downX = e.clientX;
       downY = e.clientY;
 
@@ -171,23 +155,23 @@ export function initFastTap() {
         return;
       }
 
-      const tapTarget = e.target.closest('button, .zikr-card, .context-menu-backdrop, .mushaf-sheet-backdrop, .audio-settings-backdrop');
+      const tapTarget = e.target.closest(
+        'button, .zikr-card, .context-menu-backdrop, .mushaf-sheet-backdrop, .audio-settings-backdrop, .reciter-row__select, .reciter-preview-btn, .adhan-voice-select, .adhan-preview-btn, .floating-dhikr-chip, .cal-cell, .tasbeeh-dhikr-chip__main, .prayer-tracker-pill, .khatmah-day-card, .quran-top-btn'
+      );
       if (!tapTarget) {
         downTarget = null;
         downPointerId = null;
         return;
       }
 
-      // 2. Fixed non-scrolling controls: fire on pointerdown (0ms latency)
-      if (e.pointerType !== 'mouse' && tapTarget.matches(INSTANT_DOWN_SELECTOR)) {
-        downTarget = null;
-        downPointerId = null;
-        triggerFastClick(tapTarget, e.clientX, e.clientY);
-        return;
-      }
-
-      // 3. All other buttons/cards: track for 0ms pointerup
+      // 2. Fire fixed chrome buttons immediately on pointerdown (0ms latency), and scrollable items on pointerup
       if (e.pointerType !== 'mouse') {
+        if (e.target.closest(FIXED_INSTANT_SELECTOR)) {
+          downTarget = null;
+          downPointerId = null;
+          triggerFastClick(tapTarget, e.clientX, e.clientY);
+          return;
+        }
         downTarget = tapTarget;
         downPointerId = e.pointerId;
       } else {
@@ -203,7 +187,7 @@ export function initFastTap() {
     (e) => {
       if (!pressedEl && !downTarget) return;
       if (downPointerId !== null && e.pointerId !== downPointerId) return;
-      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 16) {
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 28) {
         clearPressed();
         downTarget = null;
         downPointerId = null;
@@ -223,9 +207,17 @@ export function initFastTap() {
       downTarget = null;
       downPointerId = null;
 
-      if (dist > 16 || performance.now() - lastScrollAt < 90) return;
-      // Ensure finger lifted on or inside the same button/card
-      if (!target.isConnected || (e.target && !target.contains(e.target))) return;
+      if (dist > 28 || performance.now() - lastScrollAt < 35 || !target.isConnected) return;
+      // Bounding-box hit test with 14px margin so .is-pressed scale transforms never drop taps
+      const rect = target.getBoundingClientRect();
+      if (
+        e.clientX < rect.left - 14 ||
+        e.clientX > rect.right + 14 ||
+        e.clientY < rect.top - 14 ||
+        e.clientY > rect.bottom + 14
+      ) {
+        return;
+      }
       triggerFastClick(target, e.clientX, e.clientY);
     },
     { passive: true }
@@ -242,15 +234,27 @@ export function initFastTap() {
   );
 
   // Suppress ONLY the redundant delayed synthetic click on the SAME originating target
+  // or at the exact same screen coordinates if a modal/sheet just opened or closed underneath
   document.addEventListener(
     'click',
     (e) => {
       if (isDispatchingFastClick) return;
-      if (performance.now() < suppressedUntil) {
-        const sameTarget = lastFastTarget && (e.target === lastFastTarget || lastFastTarget.contains(e.target));
-        if (sameTarget) {
-          e.preventDefault();
-          e.stopImmediatePropagation();
+      if (pendingGhostClick) {
+        if (performance.now() <= pendingGhostClick.until) {
+          const sameTarget =
+            pendingGhostClick.target &&
+            (e.target === pendingGhostClick.target || pendingGhostClick.target.contains(e.target));
+          const sameSpot =
+            (e.clientX !== 0 || e.clientY !== 0) &&
+            Math.hypot(e.clientX - pendingGhostClick.x, e.clientY - pendingGhostClick.y) < 48;
+          if (sameTarget || sameSpot) {
+            pendingGhostClick = null;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            return;
+          }
+        } else {
+          pendingGhostClick = null;
         }
       }
     },

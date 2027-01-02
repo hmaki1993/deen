@@ -65,6 +65,7 @@ public class MainActivity extends BridgeActivity {
     private ActivityResultLauncher<String[]> safePermissionLauncher;
     private static volatile boolean foregroundWindowFocused = false;
     private boolean webViewPausedInBackground = false;
+    private long lastResumeEventMs = 0L;
     private Boolean lastAppliedLightSystemBars = null;
     private int lastInsetTop = -1;
     private int lastInsetBottom = -1;
@@ -190,6 +191,9 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void notifyAppResumedToWebView() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - lastResumeEventMs < 1500L) return;
+        lastResumeEventMs = now;
         Bridge bridge = getBridge();
         WebView wv = bridge != null ? bridge.getWebView() : null;
         if (wv == null) return;
@@ -207,6 +211,8 @@ public class MainActivity extends BridgeActivity {
         replayInsetsToWebView();
         notifyAppResumedToWebView();
         foregroundWindowFocused = hasWindowFocus();
+        FloatingDhikrService.stop(getApplicationContext());
+        PrayerAlarmReceiver.ensureFloatingDhikrScheduled(getApplicationContext());
         if (TasbeehStore.isActive(this)) {
             TasbeehService.notifyCaptureTopologyChanged(this);
         }
@@ -227,6 +233,8 @@ public class MainActivity extends BridgeActivity {
     public void onStop() {
         super.onStop();
         if (!isChangingConfigurations()) {
+            PrayerAlarmReceiver.ensureFloatingDhikrScheduled(getApplicationContext());
+            PrayerAlarmReceiver.ensureDhikrCloudCheckScheduled(getApplicationContext());
             // Release Chromium/WebView timer overhead in background unless Quran audio session is active
             // (Do NOT clearCache(false) on every onStop — keeps resume instant!)
             if (!QuranAudioService.isSessionActive()) {
@@ -259,7 +267,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
-        if (level >= TRIM_MEMORY_UI_HIDDEN && !QuranAudioService.isSessionActive()) {
+        if (level >= TRIM_MEMORY_RUNNING_CRITICAL && !QuranAudioService.isSessionActive()) {
             Bridge bridge = getBridge();
             WebView webView = bridge != null ? bridge.getWebView() : null;
             if (webView != null) {
@@ -304,6 +312,25 @@ public class MainActivity extends BridgeActivity {
         return super.dispatchKeyEvent(event);
     }
 
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (TasbeehStore.isActive(this) && (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            if (event != null && event.getRepeatCount() == 0) {
+                TasbeehController.handleHardwareCount(this, TasbeehController.SOURCE_ACTIVITY, 1, keyCode);
+            }
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
+    @Override
+    public boolean onKeyUp(int keyCode, KeyEvent event) {
+        if (TasbeehStore.isActive(this) && (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            return true;
+        }
+        return super.onKeyUp(keyCode, event);
+    }
+
     private void configureSystemBars() {
         // True full-screen edge-to-edge (eliminates any white/solid bar above or below the app)
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
@@ -334,6 +361,9 @@ public class MainActivity extends BridgeActivity {
                     ws.setSupportZoom(false);
                     ws.setBuiltInZoomControls(false);
                     ws.setDisplayZoomControls(false);
+                    ws.setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
+                    wv.setOverScrollMode(android.view.View.OVER_SCROLL_NEVER);
+                    wv.setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null);
                 } catch (Exception ignored) {}
                 android.view.ViewParent parent = wv.getParent();
                 while (parent instanceof android.view.View) {

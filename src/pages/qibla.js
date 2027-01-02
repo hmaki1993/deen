@@ -543,7 +543,11 @@ export function render(container) {
 export function activate() {
   if (!isMounted) return;
   isTabActive = true;
-  if (typeof startQiblaSessionFn === 'function') startQiblaSessionFn();
+  requestAnimationFrame(() => {
+    if (isMounted && isTabActive && typeof startQiblaSessionFn === 'function') {
+      startQiblaSessionFn();
+    }
+  });
 }
 
 export function deactivate() {

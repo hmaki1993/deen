@@ -98,12 +98,21 @@ export function render(container) {
 
 export function activate(container) {
   if (!container) return;
-  const countEl = container.querySelector('#my-duas-cat-count');
-  if (countEl) {
-    countEl.textContent = `${formatNum(getPersonalDuas().length)} ${t('azkar_items')}`;
-  }
-  container.querySelectorAll('[data-azkar-prog]').forEach((slot) => {
-    const catId = slot.dataset.azkarProg;
-    if (catId) slot.innerHTML = buildProgressBadge(catId);
+  requestAnimationFrame(() => {
+    if (!container.isConnected) return;
+    const countEl = container.querySelector('#my-duas-cat-count');
+    if (countEl) {
+      const nextText = `${formatNum(getPersonalDuas().length)} ${t('azkar_items')}`;
+      if (countEl.textContent !== nextText) countEl.textContent = nextText;
+    }
+    container.querySelectorAll('[data-azkar-prog]').forEach((slot) => {
+      const catId = slot.dataset.azkarProg;
+      if (!catId) return;
+      const html = buildProgressBadge(catId);
+      if (slot.dataset.lastHtml !== html) {
+        slot.dataset.lastHtml = html;
+        slot.innerHTML = html;
+      }
+    });
   });
 }

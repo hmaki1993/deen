@@ -123,15 +123,30 @@ export function render(container) {
 
 export function activate(container) {
   if (!container) return;
-  const isAr = getLang() === 'ar';
-  const readCount = getReadStories().length;
-  const pill = container.querySelector('#stories-progress-pill');
-  if (pill) pill.textContent = `${formatNum(readCount)} / ${formatNum(PROPHETS_INDEX.length)}`;
-  const contSlot = container.querySelector('#stories-continue-slot');
-  if (contSlot) contSlot.innerHTML = buildContinueMarkup(isAr);
-  const listEl = container.querySelector('#stories-list');
-  const searchEl = container.querySelector('#stories-search');
-  if (listEl) {
-    listEl.innerHTML = buildRowsHtml(isAr, searchEl?.value || '');
-  }
+  requestAnimationFrame(() => {
+    if (!container.isConnected) return;
+    const isAr = getLang() === 'ar';
+    const readIds = getReadStories();
+    const pillText = `${formatNum(readIds.length)} / ${formatNum(PROPHETS_INDEX.length)}`;
+    const pill = container.querySelector('#stories-progress-pill');
+    if (pill && pill.textContent !== pillText) pill.textContent = pillText;
+    const contSlot = container.querySelector('#stories-continue-slot');
+    if (contSlot) {
+      const contHtml = buildContinueMarkup(isAr);
+      if (contSlot._lastHtml !== contHtml) {
+        contSlot._lastHtml = contHtml;
+        contSlot.innerHTML = contHtml;
+      }
+    }
+    const listEl = container.querySelector('#stories-list');
+    const searchEl = container.querySelector('#stories-search');
+    if (listEl) {
+      const q = searchEl?.value || '';
+      const sig = `${isAr}|${q}|${readIds.join(',')}`;
+      if (listEl._lastSig !== sig) {
+        listEl._lastSig = sig;
+        listEl.innerHTML = buildRowsHtml(isAr, q);
+      }
+    }
+  });
 }

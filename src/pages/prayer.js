@@ -19,6 +19,8 @@ import {
   selectAdhanVoice,
   previewAdhanVoice,
   stopAdhanVoice,
+  listDownloadedAdhans,
+  downloadAdhanVoice,
   syncWidgetPrayerTimes,
   shiftHHMM,
   getSavedLocationLabel,
@@ -331,6 +333,7 @@ function startPrayerCountdowns(timings) {
 
 function renderAdhanSelectorCard() {
   const lang = getLang();
+  const isAr = lang === 'ar';
   const currentId = getAdhanVoice();
   return `
     <section class="adhan-settings-card glass-card" id="adhan-settings-card">
@@ -349,8 +352,17 @@ function renderAdhanSelectorCard() {
             <div class="adhan-voice-row ${isSelected ? 'is-selected' : ''}" data-adhan-id="${v.id}">
               <button type="button" class="adhan-voice-select" data-select-adhan="${v.id}">
                 <span class="adhan-voice-radio">${isSelected ? '✓' : ''}</span>
-                <span class="adhan-voice-name">${label}</span>
-                ${tag ? `<span class="adhan-voice-tag">${tag}</span>` : ''}
+                <span class="adhan-voice-text-col">
+                  <span class="adhan-voice-name-line">
+                    <span class="adhan-voice-name">${label}</span>
+                    ${tag ? `<span class="adhan-voice-tag">${tag}</span>` : ''}
+                    ${!v.bundled ? `<span class="adhan-dl-badge" data-adhan-dl-badge="${v.id}">${isAr ? 'تحميل' : 'Download'}</span>` : ''}
+                  </span>
+                  <div class="inline-dl-progress hidden" data-adhan-prog="${v.id}">
+                    <div class="inline-dl-progress__bar"><div class="inline-dl-progress__fill" style="width:0%"></div></div>
+                    <span class="inline-dl-progress__pct" dir="ltr">0%</span>
+                  </div>
+                </span>
               </button>
               ${
                 canPreview
@@ -569,23 +581,31 @@ if (typeof document !== 'undefined' && !visibilitySyncBound) {
   });
 }
 
+function setHtmlIfChanged(el, html) {
+  if (!el || el._lastHtml === html) return;
+  el._lastHtml = html;
+  el.innerHTML = html;
+}
+
 export function activate() {
   if (!isMounted) return;
   isTabActive = true;
   if (latestTimings) {
-    const listEl = document.getElementById('prayer-list');
-    if (listEl) listEl.innerHTML = renderPrayerListHtml(latestTimings);
-    const naflSlot = document.getElementById('nafl-strip-slot');
-    if (naflSlot) naflSlot.innerHTML = renderNaflStripHtml(latestTimings);
     startPrayerCountdowns(latestTimings);
   }
-  const trackerSlot = document.getElementById('prayer-tracker-slot');
-  if (trackerSlot) trackerSlot.innerHTML = renderPrayerTrackerStripHtml();
-  pullWidgetPrayerSync();
-  const dateChanged = lastLoadedDateKey && getLocalDateKey() !== lastLoadedDateKey;
-  if (dateChanged || Date.now() - lastLoadedAt > 5 * 60 * 1000) {
-    loadAndRender(false);
-  }
+  requestAnimationFrame(() => {
+    if (!isMounted || !isTabActive) return;
+    if (latestTimings) {
+      setHtmlIfChanged(document.getElementById('prayer-list'), renderPrayerListHtml(latestTimings));
+      setHtmlIfChanged(document.getElementById('nafl-strip-slot'), renderNaflStripHtml(latestTimings));
+    }
+    setHtmlIfChanged(document.getElementById('prayer-tracker-slot'), renderPrayerTrackerStripHtml());
+    pullWidgetPrayerSync();
+    const dateChanged = lastLoadedDateKey && getLocalDateKey() !== lastLoadedDateKey;
+    if (dateChanged || Date.now() - lastLoadedAt > 5 * 60 * 1000) {
+      loadAndRender(false);
+    }
+  });
 }
 
 export function deactivate() {
@@ -616,6 +636,51 @@ function updatePreviewButtonsUI() {
 
 function bindAdhanVoiceEvents() {
   const listEl = document.getElementById('adhan-voice-list');
+  const isAr = getLang() === 'ar';
+  let downloadedSet = new Set(['adhan_islam_sobhi', 'default']);
+  let activeAdhanDl = null;
+
+  const refreshBadges = () => {
+    listEl?.querySelectorAll('[data-adhan-dl-badge]').forEach((b) => {
+      const id = b.dataset.adhanDlBadge;
+      const isDl = downloadedSet.has(id);
+      b.classList.toggle('is-offline', isDl);
+      b.textContent = isDl ? (isAr ? 'محمّل ✓' : 'Offline ✓') : (isAr ? 'تحميل' : 'Download');
+    });
+  };
+
+  listDownloadedAdhans().then((set) => {
+    downloadedSet = set;
+    refreshBadges();
+  });
+
+  const setAdhanRowProg = (id, pct, visible) => {
+    const box = listEl?.querySelector(`[data-adhan-prog="${id}"]`);
+    if (!box) return;
+    box.classList.toggle('hidden', !visible);
+    const fill = box.querySelector('.inline-dl-progress__fill');
+    const lbl = box.querySelector('.inline-dl-progress__pct');
+    if (fill) fill.style.width = `${pct}%`;
+    if (lbl) lbl.textContent = `${pct}%`;
+  };
+
+  const ensureDownloaded = async (id) => {
+    if (downloadedSet.has(id)) return true;
+    if (activeAdhanDl) return false;
+    activeAdhanDl = id;
+    setAdhanRowProg(id, 0, true);
+    const ok = await downloadAdhanVoice(id, (pct) => setAdhanRowProg(id, pct, true));
+    setAdhanRowProg(id, ok ? 100 : 0, false);
+    activeAdhanDl = null;
+    if (ok) {
+      downloadedSet.add(id);
+      refreshBadges();
+    } else {
+      showToast(isAr ? 'تعذر تحميل صوت الأذان' : 'Failed to download Adhan', 'error', 2000);
+    }
+    return ok;
+  };
+
   listEl?.addEventListener('click', async (e) => {
     const previewBtn = e.target.closest('[data-preview-adhan]');
     if (previewBtn) {
@@ -630,6 +695,7 @@ function bindAdhanVoiceEvents() {
         updatePreviewButtonsUI();
         await stopAdhanVoice();
       } else {
+        if (!(await ensureDownloaded(id))) return;
         activePreviewId = id;
         updatePreviewButtonsUI();
         await previewAdhanVoice(id);
@@ -648,6 +714,7 @@ function bindAdhanVoiceEvents() {
     if (selectBtn) {
       const id = selectBtn.dataset.selectAdhan;
       if (!id) return;
+      if (!(await ensureDownloaded(id))) return;
       await selectAdhanVoice(id);
 
       listEl.querySelectorAll('.adhan-voice-row').forEach((row) => {
@@ -1056,7 +1123,7 @@ function openCityPickerModal() {
   document.getElementById('city-picker-auto-gps')?.addEventListener('click', async () => {
     closeSheet();
     const st = await checkAlarmReliability().catch(() => null);
-    if (st && st.location && st.locationEnabled === false) {
+    if (st && st.locationEnabled === false) {
       showToast(
         isAr ? 'شغّل الموقع (GPS) ثم ارجع للتطبيق' : 'Turn on GPS then return to Deen',
         'info',

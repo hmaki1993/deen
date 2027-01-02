@@ -47,7 +47,6 @@ let currentClockStyle = loadSavedClockStyle();
 let lastPrayerSnapshot = { name: '--', time: '--:--', h: '00', m: '00', s: '00' };
 let locationUpdateHandler = null;
 let clockStyleSyncHandler = null;
-let carouselPrewarmTimer = null;
 
 const PRAYER_KEYS = {
   Fajr: 'prayer_fajr',
@@ -615,7 +614,7 @@ export function deactivate() {
     window.__deenCloseClockPicker();
   }
   if (clockRafId) {
-    cancelAnimationFrame(clockRafId);
+    clearTimeout(clockRafId);
     clockRafId = null;
   }
   if (countdownInterval) {
@@ -625,10 +624,6 @@ export function deactivate() {
   if (rolloverTimer) {
     clearTimeout(rolloverTimer);
     rolloverTimer = null;
-  }
-  if (carouselPrewarmTimer) {
-    clearTimeout(carouselPrewarmTimer);
-    carouselPrewarmTimer = null;
   }
 }
 
@@ -654,9 +649,9 @@ function initClockPickerEvents() {
         e.preventDefault();
         e.stopPropagation();
         pickerOpenedAt = performance.now();
-        // Pause hidden main clock rAF while picker is open so swiping is pure 120fps!
+        // Pause hidden main clock ticker while picker is open so swiping is pure 120fps!
         if (clockRafId) {
-          cancelAnimationFrame(clockRafId);
+          clearTimeout(clockRafId);
           clockRafId = null;
         }
         const curLang = getLang();
@@ -691,19 +686,6 @@ function initClockPickerEvents() {
   };
 
   bindMainClockTap();
-
-  if (carousel && !carousel.children.length) {
-    if (carouselPrewarmTimer) clearTimeout(carouselPrewarmTimer);
-    carouselPrewarmTimer = setTimeout(() => {
-      carouselPrewarmTimer = null;
-      if (!isMounted || !carousel.isConnected) return;
-      const curLang = getLang();
-      if (carouselBuiltLang !== curLang || !carousel.children.length) {
-        renderTallCardCarousel(carousel);
-        carouselBuiltLang = curLang;
-      }
-    }, 260);
-  }
 
   const closePicker = () => {
     if (!backdrop) return;
@@ -807,7 +789,7 @@ function renderTallCardCarousel(carousel) {
 let clockVisibilityHandler = null;
 
 function startClock() {
-  if (clockRafId) cancelAnimationFrame(clockRafId);
+  if (clockRafId) clearTimeout(clockRafId);
 
   let hourEl = document.getElementById('clock-hand-hour');
   let minEl = document.getElementById('clock-hand-minute');
@@ -820,35 +802,27 @@ function startClock() {
   let lastHrRot = '';
   let lastMinRot = '';
   let lastDigitalSec = -1;
-  let lastPaintMs = 0;
 
   if (!clockVisibilityHandler) {
     clockVisibilityHandler = () => {
       if (!isMounted || !isTabActive) return;
       if (document.visibilityState === 'hidden') {
         if (clockRafId) {
-          cancelAnimationFrame(clockRafId);
+          clearTimeout(clockRafId);
           clockRafId = null;
         }
       } else if (!clockRafId && !document.getElementById('clock-picker-backdrop')?.classList.contains('is-open')) {
-        lastPaintMs = 0;
-        clockRafId = requestAnimationFrame(frame);
+        frame();
       }
     };
     document.addEventListener('visibilitychange', clockVisibilityHandler);
   }
 
-  function frame(nowTs) {
+  function frame() {
     if (!isMounted || !isTabActive || document.visibilityState === 'hidden') {
       clockRafId = null;
       return;
     }
-    // Smooth 30fps cap for SVG clock hands (silky sweep, 75% less CPU/battery than 120fps SVG mutations!)
-    if (nowTs - lastPaintMs < 32) {
-      clockRafId = requestAnimationFrame(frame);
-      return;
-    }
-    lastPaintMs = nowTs;
     if (cachedStyle !== currentClockStyle || (currentClockStyle === 'digital_minimal' ? !arcEl?.isConnected : !secEl?.isConnected)) {
       cachedStyle = currentClockStyle;
       hourEl = document.getElementById('clock-hand-hour');
@@ -896,10 +870,10 @@ function startClock() {
       if (secEl) secEl.setAttribute('transform', `rotate(${(sec * 6).toFixed(2)} 130 130)`);
     }
 
-    clockRafId = requestAnimationFrame(frame);
+    clockRafId = setTimeout(frame, currentClockStyle === 'digital_minimal' ? 250 : 125);
   }
 
-  clockRafId = requestAnimationFrame(frame);
+  frame();
 }
 
 async function loadPrayerData() {
@@ -1033,10 +1007,6 @@ export function cleanup() {
     clearTimeout(rolloverTimer);
     rolloverTimer = null;
   }
-  if (carouselPrewarmTimer) {
-    clearTimeout(carouselPrewarmTimer);
-    carouselPrewarmTimer = null;
-  }
   if (widgetClockSyncTimer) {
     clearTimeout(widgetClockSyncTimer);
     widgetClockSyncTimer = null;
@@ -1052,7 +1022,7 @@ export function cleanup() {
   document.body.classList.remove('home-no-scroll');
   document.getElementById('clock-picker-backdrop')?.remove();
   if (clockRafId) {
-    cancelAnimationFrame(clockRafId);
+    clearTimeout(clockRafId);
     clockRafId = null;
   }
   if (countdownInterval) {

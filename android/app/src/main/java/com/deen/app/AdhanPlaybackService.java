@@ -64,32 +64,21 @@ public class AdhanPlaybackService extends Service implements SensorEventListener
     private long faceDownSinceElapsedMs = 0L;
 
     public static int resolveAdhanRawRes(String adhanId) {
-        if (adhanId == null) return R.raw.adhan_nafees;
-        switch (adhanId) {
-            case "adhan_islam_sobhi":
-                return R.raw.adhan_islam_sobhi;
-            case "adhan_dosari":
-                return R.raw.adhan_dosari;
-            case "adhan_alafasy":
-                return R.raw.adhan_alafasy;
-            case "adhan_alafasy_classic":
-                return R.raw.adhan_alafasy_classic;
-            case "adhan_zahrani":
-                return R.raw.adhan_zahrani;
-            case "adhan_makkah":
-                return R.raw.adhan_makkah;
-            case "adhan_madinah":
-                return R.raw.adhan_madinah;
-            case "adhan_turkey":
-                return R.raw.adhan_turkey;
-            case "adhan_nafees":
-            default:
-                return R.raw.adhan_nafees;
+        return R.raw.adhan_islam_sobhi;
+    }
+
+    public static java.io.File getAdhanFile(Context ctx, String adhanId) {
+        if (ctx == null || adhanId == null || adhanId.isEmpty()
+                || "adhan_islam_sobhi".equals(adhanId) || "default".equals(adhanId)) {
+            return null;
         }
+        String safe = adhanId.replaceAll("[^a-zA-Z0-9_-]", "");
+        if (safe.isEmpty()) return null;
+        return new java.io.File(new java.io.File(ctx.getFilesDir(), "adhan_audio"), safe + ".mp3");
     }
 
     public static String getMuezzinNameAr(String adhanId) {
-        if (adhanId == null) return "الشيخ أحمد النفيس";
+        if (adhanId == null) return "الشيخ إسلام صبحي";
         switch (adhanId) {
             case "adhan_islam_sobhi":
                 return "الشيخ إسلام صبحي";
@@ -98,7 +87,7 @@ public class AdhanPlaybackService extends Service implements SensorEventListener
             case "adhan_alafasy":
                 return "الشيخ مشاري العفاسي (دبي)";
             case "adhan_alafasy_classic":
-                return "الشيخ مشاري العفاسي";
+                return "الشيخ مشاري العفاسي (الكويت)";
             case "adhan_zahrani":
                 return "الشيخ منصور الزهراني";
             case "adhan_makkah":
@@ -108,8 +97,33 @@ public class AdhanPlaybackService extends Service implements SensorEventListener
             case "adhan_turkey":
                 return "الحافظ مصطفى أوزجان";
             case "adhan_nafees":
-            default:
                 return "الشيخ أحمد النفيس";
+            case "adhan_abdulbasit":
+                return "الشيخ عبد الباسط عبد الصمد";
+            case "adhan_refaat":
+                return "الشيخ محمد رفعت";
+            case "adhan_husary":
+                return "الشيخ محمود خليل الحصري";
+            case "adhan_minshawi":
+                return "الشيخ محمد صديق المنشاوي";
+            case "adhan_banna":
+                return "الشيخ محمود علي البنا";
+            case "adhan_naina":
+                return "الشيخ أحمد نعينع";
+            case "adhan_tobar":
+                return "الشيخ نصر الدين طوبار";
+            case "adhan_aqsa":
+                return "أذان المسجد الأقصى (القدس)";
+            case "adhan_qatami":
+                return "الشيخ ناصر القطامي";
+            case "adhan_haram_raml":
+                return "الشيخ محمد رمل (المسجد الحرام)";
+            case "adhan_emadi":
+                return "الشيخ أحمد العمادي";
+            case "adhan_hamathani":
+                return "الشيخ ماجد الهمذاني";
+            default:
+                return "الشيخ إسلام صبحي";
         }
     }
 
@@ -210,6 +224,7 @@ public class AdhanPlaybackService extends Service implements SensorEventListener
         acquireWakeLock();
         requestAudioFocus(isPreview);
 
+        java.io.File customFile = getAdhanFile(this, adhanId);
         int resId = resolveAdhanRawRes(adhanId);
         MediaPlayer mp = null;
         try {
@@ -220,13 +235,17 @@ public class AdhanPlaybackService extends Service implements SensorEventListener
                 .build();
             mp.setAudioAttributes(attrs);
 
-            try (android.content.res.AssetFileDescriptor afd = getResources().openRawResourceFd(resId)) {
-                if (afd == null) {
-                    mp.release();
-                    stopEverythingAndFinish();
-                    return;
+            if (customFile != null && customFile.exists() && customFile.length() > 4096L) {
+                mp.setDataSource(customFile.getAbsolutePath());
+            } else {
+                try (android.content.res.AssetFileDescriptor afd = getResources().openRawResourceFd(resId)) {
+                    if (afd == null) {
+                        mp.release();
+                        stopEverythingAndFinish();
+                        return;
+                    }
+                    mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
                 }
-                mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
             }
 
             final MediaPlayer preparedTarget = mp;
