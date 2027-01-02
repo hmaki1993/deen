@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0B0C0E" />
+  <meta name="theme-color" content="#0E1013" />
   <title>دِينٌ | لوحة التحكم والتحليلات</title>
   <link rel="icon" type="image/png" href="./app-icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -23,6 +23,15 @@
       font-weight: 400;
       font-display: swap;
       src: url('./fonts/amiri-regular-arabic.woff2') format('woff2');
+      unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+FB50-FDFF, U+FE70-FEFC;
+    }
+    @font-face {
+      font-family: 'Amiri';
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url('./fonts/amiri-regular-latin.woff2') format('woff2');
+      unicode-range: U+0000-00FF, U+2000-206F;
     }
     @font-face {
       font-family: 'Amiri';
@@ -30,6 +39,15 @@
       font-weight: 700;
       font-display: swap;
       src: url('./fonts/amiri-bold-arabic.woff2') format('woff2');
+      unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+FB50-FDFF, U+FE70-FEFC;
+    }
+    @font-face {
+      font-family: 'Amiri';
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url('./fonts/amiri-bold-latin.woff2') format('woff2');
+      unicode-range: U+0000-00FF, U+2000-206F;
     }
     @font-face {
       font-family: 'Noto Sans Arabic';
@@ -49,15 +67,15 @@
     }
 
     :root {
-      --bg: #0B0C0E;
-      --surface: rgba(255, 255, 255, 0.035);
-      --surface-hover: rgba(255, 255, 255, 0.065);
-      --text: #E6E6E8;
-      --text-soft: #A0A3AC;
-      --muted: #656973;
-      --divider: rgba(255, 255, 255, 0.055);
-      --accent-soft: #B5AE9E;
-      --danger-soft: #A96E6E;
+      --bg: #0E1013;
+      --surface: rgba(255, 255, 255, 0.055);
+      --surface-hover: rgba(255, 255, 255, 0.09);
+      --text: #F2F2F4;
+      --text-soft: #C8CCD4;
+      --muted: #989DA8;
+      --divider: rgba(255, 255, 255, 0.07);
+      --accent-soft: #D6D2C7;
+      --danger-soft: #D88C8C;
     }
 
     * {
@@ -72,6 +90,7 @@
       background: var(--bg);
       color: var(--text);
       font-family: 'IBM Plex Sans Arabic', 'Noto Sans Arabic', system-ui, -apple-system, sans-serif;
+      font-size: 15.5px;
       font-weight: 400;
       -webkit-font-smoothing: antialiased;
       -moz-osx-font-smoothing: grayscale;
@@ -103,14 +122,14 @@
 
     .brand__word {
       font-family: 'Aref Ruqaa', serif;
-      font-size: 1.85rem;
+      font-size: 2.1rem;
       font-weight: 700;
-      color: #D4D0C6;
+      color: #EDEBE5;
       line-height: 1;
     }
 
     .brand__sub {
-      font-size: 0.84rem;
+      font-size: 0.9rem;
       font-weight: 400;
       color: var(--muted);
     }
@@ -122,7 +141,7 @@
       padding: 9px 14px;
       border-radius: 10px;
       font-family: inherit;
-      font-size: 0.86rem;
+      font-size: 0.92rem;
       font-weight: 500;
       cursor: pointer;
       transition: background-color 160ms ease, color 160ms ease, transform 120ms ease;
@@ -138,26 +157,28 @@
     }
 
     .btn--primary {
-      background: #1E2026;
-      color: #ECECEB;
+      background: #272B33;
+      color: #F5F5F7;
       border: none;
       padding: 10px 18px;
+      font-size: 0.94rem;
+      font-weight: 600;
     }
 
     .btn--primary:hover {
-      background: #282B33;
-      color: #F4F4F2;
+      background: #323742;
+      color: #FFFFFF;
     }
 
     .btn--danger {
       background: transparent;
-      color: #876A6A;
+      color: #C98686;
       border: none;
     }
 
     .btn--danger:hover {
-      color: #C77D7D;
-      background: rgba(199, 125, 125, 0.08);
+      color: #E29E9E;
+      background: rgba(201, 134, 134, 0.1);
     }
 
     .card {
@@ -168,9 +189,9 @@
     }
 
     .section-title {
-      font-size: 0.9rem;
-      font-weight: 500;
-      color: var(--text-soft);
+      font-size: 1.02rem;
+      font-weight: 600;
+      color: #E4E6EB;
       margin-bottom: 18px;
     }
 
@@ -203,8 +224,8 @@
 
     .field label {
       display: block;
-      font-size: 0.8rem;
-      color: var(--muted);
+      font-size: 0.88rem;
+      color: #B4B8C2;
       margin-bottom: 7px;
     }
 
@@ -217,28 +238,28 @@
       border-radius: 12px;
       padding: 14px 16px;
       font-family: inherit;
-      font-size: 0.94rem;
+      font-size: 0.95rem;
       outline: none;
       transition: background-color 160ms ease;
     }
 
     .input::placeholder,
     .textarea::placeholder {
-      color: var(--muted);
+      color: #8D929E;
     }
 
     .input:focus,
     .textarea:focus {
-      background: rgba(255, 255, 255, 0.06);
+      background: var(--surface-hover);
     }
 
     .textarea {
       font-family: 'Amiri', serif;
-      font-size: 1.25rem;
+      font-size: 1.38rem;
       line-height: 1.95;
       min-height: 96px;
       resize: vertical;
-      color: #E4E3DF;
+      color: #F4F3EF;
     }
 
     .pin-check-row {
@@ -297,7 +318,7 @@
       background: transparent;
       color: var(--muted);
       font-family: inherit;
-      font-size: 0.9rem;
+      font-size: 0.96rem;
       font-weight: 500;
       cursor: pointer;
       margin-bottom: -1px;
@@ -310,7 +331,8 @@
 
     .tab-btn.is-active {
       color: var(--text);
-      border-bottom-color: #C8C4B8;
+      border-bottom-width: 2px;
+      border-bottom-color: #E2E0DA;
     }
 
     .kpi-grid {
@@ -329,15 +351,15 @@
     }
 
     .kpi__val {
-      font-size: 2rem;
-      font-weight: 400;
+      font-size: 2.2rem;
+      font-weight: 600;
       color: var(--text);
       line-height: 1.15;
       font-variant-numeric: tabular-nums;
     }
 
     .kpi__lbl {
-      font-size: 0.79rem;
+      font-size: 0.86rem;
       color: var(--muted);
       margin-top: 6px;
     }
@@ -356,13 +378,13 @@
     .bar-row__top {
       display: flex;
       justify-content: space-between;
-      font-size: 0.83rem;
+      font-size: 0.9rem;
       color: var(--text-soft);
       margin-bottom: 6px;
     }
 
     .bar-row__top strong {
-      font-weight: 500;
+      font-weight: 600;
       color: var(--text);
       font-variant-numeric: tabular-nums;
     }
@@ -370,13 +392,13 @@
     .bar-row__track {
       height: 3px;
       border-radius: 999px;
-      background: rgba(255, 255, 255, 0.05);
+      background: rgba(255, 255, 255, 0.06);
       overflow: hidden;
     }
 
     .bar-row__fill {
       height: 100%;
-      background: rgba(220, 218, 212, 0.32);
+      background: rgba(235, 234, 230, 0.42);
       border-radius: 999px;
     }
 
@@ -396,14 +418,14 @@
 
     .dhikr-item__ar {
       font-family: 'Amiri', serif;
-      font-size: 1.32rem;
+      font-size: 1.52rem;
       font-weight: 400;
       line-height: 2;
-      color: #E4E3DF;
+      color: #F4F3EF;
     }
 
     .dhikr-item__en {
-      font-size: 0.82rem;
+      font-size: 0.9rem;
       color: var(--muted);
     }
 
@@ -415,28 +437,28 @@
     }
 
     .dhikr-item__actions .btn {
-      font-size: 0.8rem;
+      font-size: 0.86rem;
       padding: 6px 10px;
-      color: var(--muted);
+      color: #B8BDC7;
     }
 
     .dhikr-item__actions .btn:hover {
-      color: var(--text-soft);
+      color: #F2F2F4;
     }
 
     .dhikr-item__actions .btn--danger {
-      color: #7D6262;
+      color: #C98686;
     }
 
     .dhikr-item__actions .btn--danger:hover {
-      color: #C77D7D;
+      color: #E29E9E;
     }
 
     .pill {
       display: inline-block;
-      font-size: 0.74rem;
+      font-size: 0.82rem;
       font-weight: 500;
-      color: #A8A294;
+      color: #D6D2C7;
       background: transparent;
       padding: 0;
       flex-shrink: 0;
@@ -449,24 +471,24 @@
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 0.82rem;
+      font-size: 0.88rem;
     }
 
     th,
     td {
       text-align: start;
       padding: 11px 8px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.045);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.055);
     }
 
     th {
-      color: var(--muted);
+      color: #A2A7B2;
       font-weight: 500;
-      font-size: 0.78rem;
+      font-size: 0.82rem;
     }
 
     td {
-      color: var(--text-soft);
+      color: #D2D5DC;
       font-variant-numeric: tabular-nums;
     }
 
@@ -505,9 +527,9 @@
 
     #preview-toast-text {
       font-family: 'Amiri', serif;
-      font-size: 1.2rem;
+      font-size: 1.35rem;
       line-height: 1.85;
-      color: #E4E3DF;
+      color: #F4F3EF;
     }
   </style>
 </head>
