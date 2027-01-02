@@ -211,7 +211,6 @@ public class MainActivity extends BridgeActivity {
         replayInsetsToWebView();
         notifyAppResumedToWebView();
         foregroundWindowFocused = hasWindowFocus();
-        FloatingDhikrService.stop(getApplicationContext());
         PrayerAlarmReceiver.ensureFloatingDhikrScheduled(getApplicationContext());
         if (TasbeehStore.isActive(this)) {
             TasbeehService.notifyCaptureTopologyChanged(this);

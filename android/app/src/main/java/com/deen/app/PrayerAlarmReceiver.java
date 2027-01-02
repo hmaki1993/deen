@@ -37,9 +37,9 @@ public class PrayerAlarmReceiver extends BroadcastReceiver {
     public static final String KEY_LAST_SEEN_CLOUD_DHIKR = "floating_dhikr_last_seen_stamp";
     private static final String KEY_FLOATING_DHIKR_NEXT_TRIGGER_MS = "floating_dhikr_next_trigger_ms";
     private static final String CONFIG_MARKER = "__DEEN_CONFIG__";
-    private static final int DEFAULT_DHIKR_INTERVAL_MIN = 5;
-    private static final int DEFAULT_DHIKR_DURATION_SEC = 3;
-    private static final String TAG_DHIKR = "DeenDhikr";
+    static final int DEFAULT_DHIKR_INTERVAL_MIN = 5;
+    static final int DEFAULT_DHIKR_DURATION_SEC = 3;
+    static final String TAG_DHIKR = "DeenDhikr";
     private static final String DHIKR_CHANNEL_ID = "deen_dhikr_alerts_v1";
     private static final int DHIKR_FALLBACK_NOTIF_ID = 78742;
     private static final int FLOATING_DHIKR_ALARM_ID = 6000;
@@ -69,7 +69,6 @@ public class PrayerAlarmReceiver extends BroadcastReceiver {
 
     public static void configureFloatingDhikr(Context context, int intervalMinutes, int durationSeconds, JSONArray items, String latestStamp) {
         if (context == null) return;
-        FloatingDhikrService.stop(context);
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         int prevInterval = prefs.getInt(KEY_FLOATING_DHIKR_INTERVAL_MIN, -1);
         SharedPreferences.Editor ed = prefs.edit();
@@ -85,6 +84,7 @@ public class PrayerAlarmReceiver extends BroadcastReceiver {
         }
         ed.apply();
         if (safeInterval <= 0) {
+            FloatingDhikrService.stop(context);
             scheduleNextFloatingDhikr(context, 0);
             cancelDhikrCloudCheck(context);
             return;
@@ -101,6 +101,30 @@ public class PrayerAlarmReceiver extends BroadcastReceiver {
         }
     }
 
+    private static PendingIntent buildFloatingDhikrPendingIntent(Context context, String serviceAction, int requestCode, int flags) {
+        Intent svc = new Intent(context, FloatingDhikrService.class);
+        svc.setAction(serviceAction);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            return PendingIntent.getForegroundService(context, requestCode, svc, flags);
+        }
+        return PendingIntent.getService(context, requestCode, svc, flags);
+    }
+
+    private static void cancelLegacyBroadcastAlarm(Context context, AlarmManager am, String broadcastAction, int requestCode) {
+        try {
+            Intent legacyIntent = new Intent(context, PrayerAlarmReceiver.class);
+            legacyIntent.setAction(broadcastAction);
+            int noCreateFlags = PendingIntent.FLAG_NO_CREATE
+                | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+            PendingIntent legacyPi = PendingIntent.getBroadcast(context, requestCode, legacyIntent, noCreateFlags);
+            if (legacyPi != null) {
+                if (am != null) am.cancel(legacyPi);
+                legacyPi.cancel();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
     public static void ensureFloatingDhikrScheduled(Context context) {
         if (context == null) return;
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
@@ -109,11 +133,11 @@ public class PrayerAlarmReceiver extends BroadcastReceiver {
             scheduleNextFloatingDhikr(context, 0);
             return;
         }
-        Intent intent = new Intent(context, PrayerAlarmReceiver.class);
-        intent.setAction(ACTION_FLOATING_DHIKR);
         int noCreateFlags = PendingIntent.FLAG_NO_CREATE
             | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
-        PendingIntent existing = PendingIntent.getBroadcast(context, FLOATING_DHIKR_ALARM_ID, intent, noCreateFlags);
+        PendingIntent existing = buildFloatingDhikrPendingIntent(
+            context, FloatingDhikrService.ACTION_FIRE_DHIKR_ALARM, FLOATING_DHIKR_ALARM_ID, noCreateFlags
+        );
         long now = System.currentTimeMillis();
         long nextTriggerMs = prefs.getLong(KEY_FLOATING_DHIKR_NEXT_TRIGGER_MS, 0L);
         long maxExpectedMs = now + Math.max(60_000L, interval * 60_000L) + 15_000L;
@@ -134,27 +158,29 @@ public class PrayerAlarmReceiver extends BroadcastReceiver {
         scheduleNextDhikrCloudCheck(context, delayMs);
     }
 
-    private static void cancelDhikrCloudCheck(Context context) {
+    static void cancelDhikrCloudCheck(Context context) {
         AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
-        Intent intent = new Intent(context, PrayerAlarmReceiver.class);
-        intent.setAction(ACTION_DHIKR_CLOUD_CHECK);
+        cancelLegacyBroadcastAlarm(context, am, ACTION_DHIKR_CLOUD_CHECK, DHIKR_CLOUD_CHECK_ALARM_ID);
         int piFlags = PendingIntent.FLAG_UPDATE_CURRENT
             | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
-        PendingIntent pi = PendingIntent.getBroadcast(context, DHIKR_CLOUD_CHECK_ALARM_ID, intent, piFlags);
+        PendingIntent pi = buildFloatingDhikrPendingIntent(
+            context, FloatingDhikrService.ACTION_DHIKR_CLOUD_CHECK, DHIKR_CLOUD_CHECK_ALARM_ID, piFlags
+        );
         am.cancel(pi);
         pi.cancel();
     }
 
-    private static void scheduleNextDhikrCloudCheck(Context context, long delayMs) {
+    static void scheduleNextDhikrCloudCheck(Context context, long delayMs) {
         if (context == null) return;
         AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
-        Intent intent = new Intent(context, PrayerAlarmReceiver.class);
-        intent.setAction(ACTION_DHIKR_CLOUD_CHECK);
+        cancelLegacyBroadcastAlarm(context, am, ACTION_DHIKR_CLOUD_CHECK, DHIKR_CLOUD_CHECK_ALARM_ID);
         int piFlags = PendingIntent.FLAG_UPDATE_CURRENT
             | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
-        PendingIntent pi = PendingIntent.getBroadcast(context, DHIKR_CLOUD_CHECK_ALARM_ID, intent, piFlags);
+        PendingIntent pi = buildFloatingDhikrPendingIntent(
+            context, FloatingDhikrService.ACTION_DHIKR_CLOUD_CHECK, DHIKR_CLOUD_CHECK_ALARM_ID, piFlags
+        );
         long triggerAt = System.currentTimeMillis() + Math.max(10_000L, delayMs);
         try {
             AlarmManagerCompat.setExactAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, triggerAt, pi);
@@ -163,16 +189,17 @@ public class PrayerAlarmReceiver extends BroadcastReceiver {
         }
     }
 
-    private static void scheduleNextFloatingDhikr(Context context, int intervalMinutes) {
+    static void scheduleNextFloatingDhikr(Context context, int intervalMinutes) {
         if (context == null) return;
         AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        Intent intent = new Intent(context, PrayerAlarmReceiver.class);
-        intent.setAction(ACTION_FLOATING_DHIKR);
+        cancelLegacyBroadcastAlarm(context, am, ACTION_FLOATING_DHIKR, FLOATING_DHIKR_ALARM_ID);
         int piFlags = PendingIntent.FLAG_UPDATE_CURRENT
             | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
-        PendingIntent pi = PendingIntent.getBroadcast(context, FLOATING_DHIKR_ALARM_ID, intent, piFlags);
+        PendingIntent pi = buildFloatingDhikrPendingIntent(
+            context, FloatingDhikrService.ACTION_FIRE_DHIKR_ALARM, FLOATING_DHIKR_ALARM_ID, piFlags
+        );
         am.cancel(pi);
         if (intervalMinutes <= 0) {
             pi.cancel();
@@ -201,7 +228,7 @@ public class PrayerAlarmReceiver extends BroadcastReceiver {
                 AlarmManagerCompat.setAndAllowWhileIdle(am, AlarmManager.RTC_WAKEUP, triggerAt, pi);
             }
         }
-        android.util.Log.w(TAG_DHIKR, "scheduled_periodic intervalMin=" + intervalMinutes + " inSec=" + (delayMs / 1000L) + " alarmClock=" + usedAlarmClock);
+        android.util.Log.w(TAG_DHIKR, "scheduled_periodic intervalMin=" + intervalMinutes + " inSec=" + (delayMs / 1000L) + " alarmClock=" + usedAlarmClock + " fgs=true");
     }
 
     public static String pickNextFloatingDhikrText(Context context) {
@@ -288,7 +315,6 @@ public class PrayerAlarmReceiver extends BroadcastReceiver {
         if (Intent.ACTION_BOOT_COMPLETED.equals(action)
                 || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
             rescheduleFromCurrentLocation(context);
-            FloatingDhikrService.stop(context);
             SharedPreferences fp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
             int fdInterval = fp.getInt(KEY_FLOATING_DHIKR_INTERVAL_MIN, DEFAULT_DHIKR_INTERVAL_MIN);
             if (fdInterval > 0) {
@@ -1047,7 +1073,7 @@ public class PrayerAlarmReceiver extends BroadcastReceiver {
         prefs.edit().remove(KEY_ALARMS_JSON).apply();
     }
 
-    private static android.os.PowerManager.WakeLock acquireShortWakeLock(Context context, String tag) {
+    static android.os.PowerManager.WakeLock acquireShortWakeLock(Context context, String tag) {
         try {
             android.os.PowerManager pm = (android.os.PowerManager) context.getSystemService(Context.POWER_SERVICE);
             if (pm != null) {
@@ -1061,13 +1087,13 @@ public class PrayerAlarmReceiver extends BroadcastReceiver {
         return null;
     }
 
-    private static void releaseWakeLockQuietly(android.os.PowerManager.WakeLock wl) {
+    static void releaseWakeLockQuietly(android.os.PowerManager.WakeLock wl) {
         if (wl != null && wl.isHeld()) {
             try { wl.release(); } catch (Exception ignored) {}
         }
     }
 
-    private static void showDhikrNotification(Context context, String text) {
+    static void showDhikrNotification(Context context, String text) {
         if (context == null || text == null || text.trim().isEmpty()) return;
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
