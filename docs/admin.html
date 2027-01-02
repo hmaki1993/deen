@@ -3,9 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0E0F11" />
+  <meta name="theme-color" content="#0B0C0E" />
   <title>دِينٌ | لوحة التحكم والتحليلات</title>
   <link rel="icon" type="image/png" href="./app-icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600&display=swap" rel="stylesheet" />
   <style>
     @font-face {
       font-family: 'Aref Ruqaa';
@@ -15,100 +18,497 @@
       src: url('./fonts/aref-ruqaa-bold.woff2') format('woff2');
     }
     @font-face {
-      font-family: 'Cairo';
+      font-family: 'Amiri';
       font-style: normal;
-      font-weight: 300 800;
+      font-weight: 400;
       font-display: swap;
-      src: url('./fonts/cairo-arabic.woff2') format('woff2');
+      src: url('./fonts/amiri-regular-arabic.woff2') format('woff2');
     }
+    @font-face {
+      font-family: 'Amiri';
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url('./fonts/amiri-bold-arabic.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Noto Sans Arabic';
+      font-style: normal;
+      font-weight: 300 700;
+      font-display: swap;
+      src: url('./fonts/noto-sans-arabic-var-arabic.woff2') format('woff2');
+      unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+FB50-FDFF, U+FE70-FEFC;
+    }
+    @font-face {
+      font-family: 'Noto Sans Arabic';
+      font-style: normal;
+      font-weight: 300 700;
+      font-display: swap;
+      src: url('./fonts/noto-sans-arabic-var-latin.woff2') format('woff2');
+      unicode-range: U+0000-00FF, U+2000-206F;
+    }
+
     :root {
-      --bg: #0E0F11;
-      --card: #16181C;
-      --card-hover: #1D2026;
-      --accent: #C8AA6E;
-      --accent-hi: #E2C992;
-      --text: #F3F2EE;
-      --muted: #98989F;
-      --border: rgba(255, 255, 255, 0.08);
-      --danger: #FF453A;
+      --bg: #0B0C0E;
+      --surface: rgba(255, 255, 255, 0.035);
+      --surface-hover: rgba(255, 255, 255, 0.065);
+      --text: #E6E6E8;
+      --text-soft: #A0A3AC;
+      --muted: #656973;
+      --divider: rgba(255, 255, 255, 0.055);
+      --accent-soft: #B5AE9E;
+      --danger-soft: #A96E6E;
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
     body {
       min-height: 100vh;
-      background: radial-gradient(80% 45% at 50% -5%, rgba(200,170,110,0.08), transparent 70%), var(--bg);
+      background: var(--bg);
       color: var(--text);
-      font-family: 'Cairo', system-ui, -apple-system, sans-serif;
-      padding: 18px 16px 48px;
-      line-height: 1.6;
+      font-family: 'IBM Plex Sans Arabic', 'Noto Sans Arabic', system-ui, -apple-system, sans-serif;
+      font-weight: 400;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      text-rendering: optimizeLegibility;
+      padding: 32px 24px 72px;
+      line-height: 1.7;
     }
-    .wrap { max-width: 960px; margin: 0 auto; }
+
+    .wrap {
+      max-width: 720px;
+      margin: 0 auto;
+    }
+
     .topbar {
-      display: flex; align-items: center; justify-content: space-between; gap: 12px;
-      padding-bottom: 16px; border-bottom: 1px solid var(--border); margin-bottom: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--divider);
+      margin-bottom: 28px;
     }
-    .brand { display: flex; align-items: center; gap: 12px; }
-    .brand__word { font-family: 'Aref Ruqaa', serif; font-size: 1.8rem; color: var(--accent-hi); line-height: 1; }
-    .brand__sub { font-size: 0.85rem; color: var(--muted); }
+
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 14px;
+    }
+
+    .brand__word {
+      font-family: 'Aref Ruqaa', serif;
+      font-size: 1.85rem;
+      font-weight: 700;
+      color: #D4D0C6;
+      line-height: 1;
+    }
+
+    .brand__sub {
+      font-size: 0.84rem;
+      font-weight: 400;
+      color: var(--muted);
+    }
+
     .btn {
-      border: 1px solid var(--border); background: var(--card); color: var(--text);
-      padding: 9px 15px; border-radius: 12px; font-family: inherit; font-size: 0.88rem; font-weight: 700;
-      cursor: pointer; transition: opacity 150ms ease, transform 150ms ease;
+      border: none;
+      background: transparent;
+      color: var(--text-soft);
+      padding: 9px 14px;
+      border-radius: 10px;
+      font-family: inherit;
+      font-size: 0.86rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 160ms ease, color 160ms ease, transform 120ms ease;
     }
-    .btn:active { transform: scale(0.98); }
-    .btn--primary { background: var(--accent); color: #0E0F11; border-color: var(--accent); }
-    .btn--danger { background: rgba(255,69,58,0.12); color: var(--danger); border-color: rgba(255,69,58,0.3); }
+
+    .btn:hover {
+      color: var(--text);
+      background: var(--surface);
+    }
+
+    .btn:active {
+      transform: scale(0.98);
+    }
+
+    .btn--primary {
+      background: #1E2026;
+      color: #ECECEB;
+      border: none;
+      padding: 10px 18px;
+    }
+
+    .btn--primary:hover {
+      background: #282B33;
+      color: #F4F4F2;
+    }
+
+    .btn--danger {
+      background: transparent;
+      color: #876A6A;
+      border: none;
+    }
+
+    .btn--danger:hover {
+      color: #C77D7D;
+      background: rgba(199, 125, 125, 0.08);
+    }
+
     .card {
-      background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 18px; margin-bottom: 16px;
+      background: transparent;
+      border: none;
+      padding: 0;
+      margin-bottom: 44px;
     }
-    .auth-box { max-width: 420px; margin: 54px auto; }
-    .auth-box h2 { font-size: 1.25rem; margin-bottom: 6px; color: var(--accent-hi); }
-    .auth-box p { font-size: 0.86rem; color: var(--muted); margin-bottom: 16px; }
-    .field { margin-bottom: 12px; }
-    .field label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 4px; }
-    .input, .textarea {
-      width: 100%; background: #0E0F11; border: 1px solid var(--border); color: var(--text);
-      border-radius: 12px; padding: 10px 12px; font-family: inherit; font-size: 0.92rem;
+
+    .section-title {
+      font-size: 0.9rem;
+      font-weight: 500;
+      color: var(--text-soft);
+      margin-bottom: 18px;
     }
-    .textarea { min-height: 76px; resize: vertical; }
-    .tabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+
+    .auth-box {
+      max-width: 380px;
+      margin: 64px auto;
+    }
+
+    .auth-box h2 {
+      font-size: 1.2rem;
+      font-weight: 500;
+      margin-bottom: 6px;
+      color: var(--text);
+    }
+
+    .auth-box p {
+      font-size: 0.84rem;
+      color: var(--muted);
+      margin-bottom: 24px;
+    }
+
+    .auth-box p strong {
+      color: var(--text-soft);
+      font-weight: 500;
+    }
+
+    .field {
+      margin-bottom: 16px;
+    }
+
+    .field label {
+      display: block;
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 7px;
+    }
+
+    .input,
+    .textarea {
+      width: 100%;
+      background: var(--surface);
+      border: none;
+      color: var(--text);
+      border-radius: 12px;
+      padding: 14px 16px;
+      font-family: inherit;
+      font-size: 0.94rem;
+      outline: none;
+      transition: background-color 160ms ease;
+    }
+
+    .input::placeholder,
+    .textarea::placeholder {
+      color: var(--muted);
+    }
+
+    .input:focus,
+    .textarea:focus {
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .textarea {
+      font-family: 'Amiri', serif;
+      font-size: 1.25rem;
+      line-height: 1.95;
+      min-height: 96px;
+      resize: vertical;
+      color: #E4E3DF;
+    }
+
+    .pin-check-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.84rem;
+      color: var(--text-soft);
+      margin: 4px 0 18px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    #dhikr-pin {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 5px;
+      background: rgba(255, 255, 255, 0.06);
+      border: none;
+      cursor: pointer;
+      position: relative;
+      flex-shrink: 0;
+      transition: background-color 150ms ease;
+    }
+
+    #dhikr-pin:checked {
+      background: #2B2E35;
+    }
+
+    #dhikr-pin:checked::after {
+      content: '';
+      position: absolute;
+      left: 5px;
+      top: 2px;
+      width: 4px;
+      height: 8px;
+      border: solid #D4D0C6;
+      border-width: 0 1.6px 1.6px 0;
+      transform: rotate(45deg);
+    }
+
+    .tabs {
+      display: flex;
+      gap: 24px;
+      margin-bottom: 32px;
+      border-bottom: 1px solid var(--divider);
+      flex-wrap: wrap;
+    }
+
     .tab-btn {
-      padding: 9px 16px; border-radius: 999px; border: 1px solid var(--border);
-      background: transparent; color: var(--muted); font-family: inherit; font-weight: 700; cursor: pointer;
+      padding: 0 2px 12px;
+      border: none;
+      border-bottom: 1.5px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 0.9rem;
+      font-weight: 500;
+      cursor: pointer;
+      margin-bottom: -1px;
+      transition: color 160ms ease, border-color 160ms ease;
     }
-    .tab-btn.is-active { background: var(--accent); color: #0E0F11; border-color: var(--accent); }
-    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
-    .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 14px; }
-    .kpi__val { font-size: 1.7rem; font-weight: 800; color: var(--accent-hi); line-height: 1.2; }
-    .kpi__lbl { font-size: 0.8rem; color: var(--muted); margin-top: 4px; }
-    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
-    .bar-row { margin-bottom: 10px; }
-    .bar-row__top { display: flex; justify-content: space-between; font-size: 0.84rem; margin-bottom: 4px; }
-    .bar-row__track { height: 7px; border-radius: 999px; background: rgba(255,255,255,0.06); overflow: hidden; }
-    .bar-row__fill { height: 100%; background: var(--accent); border-radius: 999px; }
+
+    .tab-btn:hover {
+      color: var(--text-soft);
+    }
+
+    .tab-btn.is-active {
+      color: var(--text);
+      border-bottom-color: #C8C4B8;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 20px;
+      padding-bottom: 28px;
+      border-bottom: 1px solid var(--divider);
+      margin-bottom: 36px;
+    }
+
+    .kpi {
+      background: transparent;
+      border: none;
+      padding: 4px 0;
+    }
+
+    .kpi__val {
+      font-size: 2rem;
+      font-weight: 400;
+      color: var(--text);
+      line-height: 1.15;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .kpi__lbl {
+      font-size: 0.79rem;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 32px 36px;
+      margin-bottom: 12px;
+    }
+
+    .bar-row {
+      margin-bottom: 14px;
+    }
+
+    .bar-row__top {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.83rem;
+      color: var(--text-soft);
+      margin-bottom: 6px;
+    }
+
+    .bar-row__top strong {
+      font-weight: 500;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .bar-row__track {
+      height: 3px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.05);
+      overflow: hidden;
+    }
+
+    .bar-row__fill {
+      height: 100%;
+      background: rgba(220, 218, 212, 0.32);
+      border-radius: 999px;
+    }
+
     .dhikr-item {
-      display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 14px;
-      background: rgba(255,255,255,0.02); border: 1px solid var(--border); margin-bottom: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 20px 0;
+      border: none;
+      border-bottom: 1px solid var(--divider);
+      background: transparent;
     }
-    .dhikr-item.is-pinned { border-color: rgba(200,170,110,0.45); background: rgba(200,170,110,0.06); }
-    .dhikr-item__actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    .dhikr-item:last-child {
+      border-bottom: none;
+    }
+
+    .dhikr-item__ar {
+      font-family: 'Amiri', serif;
+      font-size: 1.32rem;
+      font-weight: 400;
+      line-height: 2;
+      color: #E4E3DF;
+    }
+
+    .dhikr-item__en {
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    .dhikr-item__actions {
+      display: flex;
+      gap: 4px;
+      flex-wrap: wrap;
+      margin-top: 2px;
+    }
+
+    .dhikr-item__actions .btn {
+      font-size: 0.8rem;
+      padding: 6px 10px;
+      color: var(--muted);
+    }
+
+    .dhikr-item__actions .btn:hover {
+      color: var(--text-soft);
+    }
+
+    .dhikr-item__actions .btn--danger {
+      color: #7D6262;
+    }
+
+    .dhikr-item__actions .btn--danger:hover {
+      color: #C77D7D;
+    }
+
     .pill {
-      display: inline-block; font-size: 0.72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px;
-      background: rgba(200,170,110,0.16); color: var(--accent-hi);
+      display: inline-block;
+      font-size: 0.74rem;
+      font-weight: 500;
+      color: #A8A294;
+      background: transparent;
+      padding: 0;
+      flex-shrink: 0;
     }
-    .table-wrap { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
-    th, td { text-align: start; padding: 8px 10px; border-bottom: 1px solid var(--border); }
-    th { color: var(--muted); font-weight: 700; }
-    .hidden { display: none !important; }
-    .msg { font-size: 0.84rem; margin-top: 8px; color: var(--accent-hi); }
-    .msg.is-err { color: var(--danger); }
+
+    .table-wrap {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+    }
+
+    th,
+    td {
+      text-align: start;
+      padding: 11px 8px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.045);
+    }
+
+    th {
+      color: var(--muted);
+      font-weight: 500;
+      font-size: 0.78rem;
+    }
+
+    td {
+      color: var(--text-soft);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .msg {
+      font-size: 0.83rem;
+      margin-top: 10px;
+      color: var(--accent-soft);
+    }
+
+    .msg.is-err {
+      color: var(--danger-soft);
+    }
+
     .preview-toast {
-      position: fixed; top: 24px; right: 0; z-index: 9999; max-width: 330px;
-      background: #16181C; border: 1px solid rgba(200,170,110,0.45); border-right: none;
-      border-radius: 18px 0 0 18px; padding: 12px 15px; box-shadow: 0 12px 30px rgba(0,0,0,0.5);
-      transform: translateX(110%); transition: transform 260ms ease;
+      position: fixed;
+      top: 24px;
+      right: 0;
+      z-index: 9999;
+      max-width: 340px;
+      background: #14161A;
+      border: none;
+      border-radius: 16px 0 0 16px;
+      padding: 14px 18px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+      transform: translateX(110%);
+      transition: transform 260ms ease;
     }
-    .preview-toast.is-open { transform: translateX(0); }
+
+    .preview-toast.is-open {
+      transform: translateX(0);
+    }
+
+    #preview-toast-text {
+      font-family: 'Amiri', serif;
+      font-size: 1.2rem;
+      line-height: 1.85;
+      color: #E4E3DF;
+    }
   </style>
 </head>
 <body>
@@ -116,18 +516,18 @@
     <header class="topbar">
       <div class="brand">
         <span class="brand__word">دِينٌ</span>
-        <span class="brand__sub">لوحة الأدمن والإحصائيات الخاصة</span>
+        <span class="brand__sub">لوحة الأدمن والإحصائيات</span>
       </div>
-      <div style="display:flex;gap:8px;align-items:center;">
-        <button id="btn-refresh" class="btn hidden" type="button">تحديث البيانات</button>
-        <button id="btn-logout" class="btn btn--danger hidden" type="button">تسجيل خروج</button>
+      <div style="display:flex;gap:4px;align-items:center;">
+        <button id="btn-refresh" class="btn hidden" type="button">تحديث</button>
+        <button id="btn-logout" class="btn btn--danger hidden" type="button">خروج</button>
       </div>
     </header>
 
     <!-- Auth View -->
     <section id="auth-view" class="card auth-box">
       <h2>دخول الأدمن</h2>
-      <p>مخصص لحساب الإدارة فقط (<strong>ahmed.hmaki.1993@gmail.com</strong>)</p>
+      <p>مخصص لحساب الإدارة (<strong>ahmed.hmaki.1993@gmail.com</strong>)</p>
       <div class="field">
         <label for="auth-email">البريد الإلكتروني</label>
         <input id="auth-email" class="input" type="email" value="ahmed.hmaki.1993@gmail.com" dir="ltr" />
@@ -136,10 +536,10 @@
         <label for="auth-pass">كلمة المرور</label>
         <input id="auth-pass" class="input" type="password" placeholder="••••••••" dir="ltr" />
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;">
         <button id="btn-signin" class="btn btn--primary" type="button">دخول</button>
-        <button id="btn-magic" class="btn" type="button">إرسال رابط دخول للإيميل</button>
-        <button id="btn-signup" class="btn" type="button">تعيين كلمة مرور لأول مرة</button>
+        <button id="btn-magic" class="btn" type="button">رابط دخول للإيميل</button>
+        <button id="btn-signup" class="btn" type="button">تعيين كلمة مرور</button>
       </div>
       <div id="auth-msg" class="msg"></div>
     </section>
@@ -155,24 +555,24 @@
         <div class="kpi-grid" id="kpi-grid"></div>
         <div class="grid-2">
           <div class="card">
-            <h3 style="margin-bottom:12px;color:var(--accent-hi);">أكثر الأقسام استخداماً</h3>
+            <h3 class="section-title">أكثر الأقسام استخداماً</h3>
             <div id="sections-chart"></div>
           </div>
           <div class="card">
-            <h3 style="margin-bottom:12px;color:var(--accent-hi);">أنواع الموبايلات</h3>
+            <h3 class="section-title">أنواع الموبايلات</h3>
             <div id="devices-chart"></div>
           </div>
           <div class="card">
-            <h3 style="margin-bottom:12px;color:var(--accent-hi);">إصدارات التطبيق</h3>
+            <h3 class="section-title">إصدارات التطبيق</h3>
             <div id="versions-chart"></div>
           </div>
           <div class="card">
-            <h3 style="margin-bottom:12px;color:var(--accent-hi);">إصدارات أندرويد</h3>
+            <h3 class="section-title">إصدارات أندرويد</h3>
             <div id="os-chart"></div>
           </div>
         </div>
         <div class="card">
-          <h3 style="margin-bottom:12px;color:var(--accent-hi);">آخر الأجهزة النشطة</h3>
+          <h3 class="section-title">آخر الأجهزة النشطة</h3>
           <div class="table-wrap">
             <table>
               <thead>
@@ -192,7 +592,7 @@
 
       <section id="tab-dhikr" class="hidden">
         <div class="card">
-          <h3 style="margin-bottom:10px;color:var(--accent-hi);">إضافة ذكر أو رسالة جديدة للجميع</h3>
+          <h3 class="section-title">إضافة ذكر أو رسالة جديدة</h3>
           <div class="field">
             <label for="dhikr-ar">النص العربي</label>
             <textarea id="dhikr-ar" class="textarea" placeholder="اكتب الذكر أو الرسالة التي ستظهر للمستخدمين من الجنب 3 ثوانٍ..."></textarea>
@@ -201,19 +601,19 @@
             <label for="dhikr-en">النص الإنجليزي (اختياري)</label>
             <input id="dhikr-en" class="input" type="text" dir="ltr" placeholder="Optional English translation" />
           </div>
-          <label style="display:flex;align-items:center;gap:8px;font-size:0.86rem;margin-bottom:12px;cursor:pointer;">
+          <label class="pin-check-row">
             <input id="dhikr-pin" type="checkbox" />
             <span>تثبيت هذا الذكر ليظهر باستمرار كرسالة حالية للجميع</span>
           </label>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button id="btn-add-dhikr" class="btn btn--primary" type="button">إرسال ونشر للموبايلات الآن</button>
-            <button id="btn-preview-toast" class="btn" type="button">معاينة هنا (على الشاشة فقط)</button>
+            <button id="btn-preview-toast" class="btn" type="button">معاينة هنا</button>
           </div>
           <div id="dhikr-msg" class="msg"></div>
         </div>
 
         <div class="card">
-          <h3 style="margin-bottom:12px;color:var(--accent-hi);">الأذكار المنشورة حالياً</h3>
+          <h3 class="section-title">الأذكار المنشورة حالياً</h3>
           <div id="dhikr-list"></div>
         </div>
       </section>
@@ -221,8 +621,8 @@
   </div>
 
   <div id="preview-toast" class="preview-toast">
-    <div id="preview-toast-text" style="font-weight:700;color:var(--accent-hi);"></div>
-    <div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">ذكر الله • يختفي تلقائياً بعد 3 ثوانٍ</div>
+    <div id="preview-toast-text"></div>
+    <div style="font-size:0.74rem;color:var(--muted);margin-top:4px;">ذكر الله • يختفي تلقائياً بعد 3 ثوانٍ</div>
   </div>
 
   <script>
@@ -432,18 +832,18 @@
       const rows = await res.json();
       $('dhikr-list').innerHTML = (Array.isArray(rows) ? rows : []).map((r) => `
         <div class="dhikr-item ${r.is_pinned ? 'is-pinned' : ''}" data-id="${esc(r.id)}">
-          <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
-            <strong style="font-size:0.96rem;">${esc(r.text_ar)}</strong>
-            ${r.is_pinned ? '<span class="pill">مثبّت للجميع</span>' : ''}
+          <div style="display:flex;justify-content:space-between;gap:12px;align-items:baseline;">
+            <div class="dhikr-item__ar">${esc(r.text_ar)}</div>
+            ${r.is_pinned ? '<span class="pill">مثبّت</span>' : ''}
           </div>
-          ${r.text_en ? `<div style="font-size:0.8rem;color:var(--muted);" dir="ltr">${esc(r.text_en)}</div>` : ''}
+          ${r.text_en ? `<div class="dhikr-item__en" dir="ltr">${esc(r.text_en)}</div>` : ''}
           <div class="dhikr-item__actions">
             <button class="btn" data-act="pin" data-pinned="${r.is_pinned ? '1' : '0'}">${r.is_pinned ? 'إلغاء التثبيت' : 'تثبيت كرسالة حالية'}</button>
             <button class="btn" data-act="toggle" data-active="${r.is_active ? '1' : '0'}">${r.is_active ? 'إيقاف مؤقت' : 'تفعيل'}</button>
             <button class="btn btn--danger" data-act="delete">حذف</button>
           </div>
         </div>
-      `).join('') || '<div style="color:var(--muted);">لا توجد أذكار مضافة</div>';
+      `).join('') || '<div style="color:var(--muted);font-size:0.86rem;">لا توجد أذكار مضافة</div>';
     }
 
     $('dhikr-ar').addEventListener('input', () => {
@@ -468,7 +868,7 @@
       });
       if (res.ok) {
         $('dhikr-ar').value = ''; $('dhikr-en').value = ''; $('dhikr-pin').checked = false;
-        $('dhikr-msg').textContent = 'تم الإرسال بنجاح — سيظهر على الموبايلات خلال ثوانٍ!';
+        $('dhikr-msg').textContent = 'تم الإرسال بنجاح — سيظهر على الموبايلات!';
         await loadDhikrList();
       } else {
         const errTxt = await res.text().catch(() => '');
