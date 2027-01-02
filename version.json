@@ -1,17 +1,17 @@
 {
-  "versionCode": 12,
-  "versionName": "1.6.0",
+  "versionCode": 13,
+  "versionName": "1.6.1",
   "mandatory": false,
-  "downloadUrl": "https://github.com/hmaki1993/deen/releases/download/v1.6.0/Deen-v1.6.0.apk",
-  "sha256": "87bcac6383a072a60da8c7f1e5ae814e73f56e71ce05055dacabdc66c5a6fca7",
+  "downloadUrl": "https://github.com/hmaki1993/deen/releases/download/v1.6.1/Deen-v1.6.1.apk",
+  "sha256": "5ff354000480ed2bf0ff37080b32b430754dfe75f96b1d49f51f65621d27dfff",
   "notesAr": [
-    "حجم تطبيق أخف بـ 3 أضعاف (~5 ميجا فقط) مع إمكانية تحميل أصوات الأذان أوفلاين من السحابة",
-    "تشغيل الأذكار الجانبية خارج التطبيق بدقة الأذان (AlarmClock) مع التحديث التلقائي من السحابة",
-    "استجابة فورية 0ms في كل الأقسام والأزرار وتنقل أسرع بين المصحف والأذكار والقصص"
+    "إصلاح نهائي لظهور الأذكار الجانبية خارج التطبيق على هواتف Infinix وباقي أجهزة أندرويد في الخلفية",
+    "مزامنة فورية لإعدادات الظهور (الفاصل الزمني ومدة العرض) والرسائل الجديدة من لوحة الأدمن",
+    "حجم تطبيق خفيف (~5 ميجا فقط) مع استجابة فورية 0ms في كل الأقسام"
   ],
   "notesEn": [
-    "3x lighter APK (~5 MB) with on-demand offline cloud Adhan voice downloads",
-    "Reliable outside-app Floating Dhikr via exact AlarmClock scheduling synced with cloud broadcasts",
-    "0ms instant tap & section navigation across Quran, Prayer, Azkar, Qibla, and Stories"
+    "Fixed outside-app Floating Dhikr background delivery on Infinix/Transsion and strict Android OEMs",
+    "Instant cloud sync for admin interval/duration settings and new broadcasts",
+    "Light ~5 MB APK with 0ms instant navigation across all sections"
   ]
 }
