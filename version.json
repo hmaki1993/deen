@@ -1,17 +1,17 @@
 {
-  "versionCode": 11,
-  "versionName": "1.5.4",
+  "versionCode": 12,
+  "versionName": "1.6.0",
   "mandatory": false,
-  "downloadUrl": "https://github.com/hmaki1993/deen/releases/download/v1.5.4/Deen-v1.5.4.apk",
-  "sha256": "c25d10a72b67f96ee6f4adf0e809f2f269788372b9efb9c04ec53fb07e061457",
+  "downloadUrl": "https://github.com/hmaki1993/deen/releases/download/v1.6.0/Deen-v1.6.0.apk",
+  "sha256": "87bcac6383a072a60da8c7f1e5ae814e73f56e71ce05055dacabdc66c5a6fca7",
   "notesAr": [
-    "إصلاح عاجل للشاشة الفاضية عند الفتح وتسريع الاستجابة الفورية للتنقل وكل الأزرار",
-    "إصلاحات شاملة في المصحف (15 سطراً ووضع الحفظ، استكمال التلاوة وتكرار الآيات، ومشاركة الآيات)",
-    "إصلاح ربط الآيات والصوتيات في قصص الأنبياء، وتحسين مواقيت الصلاة والأذان والقبلة والويدجت"
+    "حجم تطبيق أخف بـ 3 أضعاف (~5 ميجا فقط) مع إمكانية تحميل أصوات الأذان أوفلاين من السحابة",
+    "تشغيل الأذكار الجانبية خارج التطبيق بدقة الأذان (AlarmClock) مع التحديث التلقائي من السحابة",
+    "استجابة فورية 0ms في كل الأقسام والأزرار وتنقل أسرع بين المصحف والأذكار والقصص"
   ],
   "notesEn": [
-    "Hotfix for blank home screen on launch plus instant 0ms tap & section navigation responsiveness",
-    "Comprehensive Mushaf & Quran fixes (15-line & Memorize mode, audio repeat/resume, and ayah sharing)",
-    "Fixed Stories of the Prophets Quran links & audio, plus Prayer/Adhan, Qibla, and widget reliability"
+    "3x lighter APK (~5 MB) with on-demand offline cloud Adhan voice downloads",
+    "Reliable outside-app Floating Dhikr via exact AlarmClock scheduling synced with cloud broadcasts",
+    "0ms instant tap & section navigation across Quran, Prayer, Azkar, Qibla, and Stories"
   ]
 }
