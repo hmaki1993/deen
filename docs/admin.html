@@ -202,7 +202,7 @@
             <input id="dhikr-en" class="input" type="text" dir="ltr" placeholder="Optional English translation" />
           </div>
           <label style="display:flex;align-items:center;gap:8px;font-size:0.86rem;margin-bottom:12px;cursor:pointer;">
-            <input id="dhikr-pin" type="checkbox" checked />
+            <input id="dhikr-pin" type="checkbox" />
             <span>تثبيت هذا الذكر ليظهر باستمرار كرسالة حالية للجميع</span>
           </label>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -467,7 +467,7 @@
         body: JSON.stringify({ text_ar, text_en, is_pinned, is_active: true, priority: is_pinned ? 100 : 10 }),
       });
       if (res.ok) {
-        $('dhikr-ar').value = ''; $('dhikr-en').value = ''; $('dhikr-pin').checked = true;
+        $('dhikr-ar').value = ''; $('dhikr-en').value = ''; $('dhikr-pin').checked = false;
         $('dhikr-msg').textContent = 'تم الإرسال بنجاح — سيظهر على الموبايلات خلال ثوانٍ!';
         await loadDhikrList();
       } else {
